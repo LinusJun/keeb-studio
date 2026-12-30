@@ -16,8 +16,10 @@ declare module '@4mplelab/keebline-render/key-svg' {
 }
 declare module '@4mplelab/keebline-zmk/browser' {
   import type {StudioSession} from '@4mplelab/keebline-zmk';
-  export type Target = {kind: 'usb'; port: SerialPort} | {kind: 'ble'; device: BluetoothDevice};
-  export function selectTarget(kind: 'usb' | 'ble'): Promise<Target>;
+  export function canReconnect(device: BluetoothDevice): boolean;
+  export type Target = {kind: 'mac-ble';controller: AbortController} | {kind: 'usb'; port: SerialPort} | {kind: 'ble'; device: BluetoothDevice};
+  export type Discovery = 'standard' | 'name' | 'all' | 'mac' | {device: BluetoothDevice};
+  export function selectTarget(kind: 'usb' | 'ble', discovery?: Discovery): Promise<Target>;
   export function openBrowserSession(target: Target, options?: {diagnostics?: (event: Record<string, unknown>) => void}): Promise<StudioSession>;
 }
 declare module '@4mplelab/keebline-render/display-model' {

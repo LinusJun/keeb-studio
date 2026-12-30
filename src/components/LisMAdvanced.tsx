@@ -53,7 +53,7 @@ export function LisMAdvanced({control,locked,refresh,onChanged,onBusyChange,page
     return ()=>{stamp.current++;};
   },[control,locked,refresh,page,reload]);
   useEffect(()=>{if(busy){onBusyChange?.(true);return ()=>onBusyChange?.(false);}},[busy,onBusyChange]);
-  const preview=page==='device' && role!==3 ? <ReceiverPreview role={role} release={diag?.release} vivid={palette===undefined?(diag?.release??23)>=21:!!palette}/> : null;
+  const preview=page==='device' && role!==3 ? <ReceiverPreview role={role} large={!!((view??0)&2)} release={diag?.release} vivid={palette===undefined?(diag?.release??23)>=21:!!palette}/> : null;
   if(locked)return <><p className={muted}>请在键盘上解锁 Studio 后调整设置。</p>{preview}</>;
   if(!draft)return <><p role="status" className={muted}>{error||'正在读取配置…'} {error&&<button className={btn} onClick={()=>reread(n=>n+1)}>重读</button>}</p>{preview}</>;
   const edit=(part:Partial<Advanced>)=>{dirty.current=true;set({...draft,...part});tell('');fail('');};

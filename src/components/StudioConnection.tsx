@@ -12,7 +12,8 @@ const titles = en
   : {idle: '', selecting: '请选择键盘', opening: '正在连接 LisM…', handshake: '正在确认配置服务…', locked: '现在请按组合键解锁', checking: '正在检查解锁状态…', reading: '已解锁，正在读取键位…', closing: '正在断开配置连接…', failed: '未能读取键位'};
 export type StartPhase = keyof typeof titles;
 
-export function StudioConnection({device, phase, transport, role, error, checked, onCheck, onClose}: {
+export function StudioConnection({macNative, device, phase, transport, role, error, checked, onCheck, onClose}: {
+  macNative?: boolean;
   device: KeyboardDefinition;
   phase: StartPhase;
   transport: Transport | 'mock' | null;
@@ -32,7 +33,7 @@ export function StudioConnection({device, phase, transport, role, error, checked
   const reading = phase === 'reading';
   const busy = preparing || phase === 'checking' || reading || phase === 'closing';
   const name = role === 1 ? 'Home' : role === 2 ? 'Work' : role === 3 ? (en ? 'Standalone' : '独立右手') : 'LisM';
-  const canClose = phase !== 'closing' && (!preparing || !!window.LisMNative);
+  const canClose = phase !== 'closing' && (!preparing || !!window.LisMNative || macNative);
   useEffect(() => {
     setElapsed(0);
     if (!busy) return;
@@ -47,7 +48,10 @@ export function StudioConnection({device, phase, transport, role, error, checked
   if (phase==='idle' || choosing || transport==='mock') return error || choosing ?
     <div ref={panel} data-studio-phase={phase} role={error?'alert':'status'} className="space-y-1 break-words text-sm">
       <p className={error?'text-accent-text':'text-muted'}>{error || titles.selecting}</p>
-      {error && transport==='usb' && !mobileUsb && <p className="text-help text-muted">{en?'Select the Studio serial port.':'接收器可能有多个同名串口，请选择 Studio 配置串口。'}</p>}
+      {error && transport==='usb' && !mobileUsb && <p className="text-help text-muted">{/Mac/.test(navigator.platform)
+        ? (en?'For three LisM ports select the one ending in 6. Close other editors first.':'请关闭其他配置窗口。三个 LisM 串口中，改配置选末尾为 6 的那项。')
+        : (en?'Select the Studio serial port.':'接收器可能有多个同名串口，请选择 Studio 配置串口。')}</p>}
+      {error && transport==='ble' && !window.LisMNative && !document.querySelector('meta[name="lism-corebluetooth"]') && <p className="text-help text-muted">{en?'Check BLE output and the selected profile. If missing, try filtering by name and service.':'请确认 BLE 高亮、槽位对应这台电脑。找不到设备时，展开上方的蓝牙帮助。'}</p>}
     </div> : null;
 
   const step = mobileUsb && phase==='handshake' ? 1 : preparing ? 0 : unlock || phase === 'checking' ? 1 : 2;
@@ -71,7 +75,8 @@ export function StudioConnection({device, phase, transport, role, error, checked
       <div className="space-y-1.5" aria-live="polite">
         <DialogTitle className="text-lg">{mobileUsb && phase==='opening' ? (en?'Connecting via USB…':'正在连接 USB 接收器…') : mobileUsb && reading ? (en?'Reading configuration…':'正在读取配置…') : titles[phase]}</DialogTitle>
         <DialogDescription>
-          {mobileUsb && phase==='handshake' ? (en?'USB access granted. Waiting for the receiver to identify its Studio service. Keep the cable connected.':'USB 已授权，正在等接收器回复设备信息和配置服务列表。请保持数据线连接。')
+          {macNative && preparing ? (en?'Allow LisM Studio to use Bluetooth if prompted. Keep BLE selected and wait for the unlock prompt.':'首次使用时，请允许 LisM Studio 访问蓝牙。请保持接收器上 BLE 高亮，等到显示解锁提示再按键。')
+          : mobileUsb && phase==='handshake' ? (en?'USB access granted. Waiting for the receiver to identify its Studio service. Keep the cable connected.':'USB 已授权，正在等接收器回复设备信息和配置服务列表。请保持数据线连接。')
           : mobileUsb && preparing ? (en?'Allow USB access if prompted. R16 and newer receivers open without the keyboard shortcut.':'请在系统弹窗中允许 USB 访问。R16 及更新版本的接收器无需按组合键。')
           : mobileUsb && unlock ? (en?'This receiver is locked. Reconnect for USB access on R16 or later or use the shortcut on older firmware.':'当前接收器仍锁定。R16 及更新版本请重新连接，旧版请按下方组合键，更新到 R16 后可免按键。')
           : preparing ? (en?'Wait for the unlock prompt. No keys needed yet.':'请等到出现解锁提示再按键。')

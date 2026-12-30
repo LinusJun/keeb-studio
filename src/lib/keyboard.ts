@@ -1,5 +1,5 @@
 import {createZmkSource} from '@4mplelab/keebline-zmk';
-import {openBrowserSession, selectTarget, type Target} from '@4mplelab/keebline-zmk/browser';
+import {openBrowserSession, selectTarget, type Target, type Discovery} from '@4mplelab/keebline-zmk/browser';
 import type {SourceEvent} from '@4mplelab/keebline';
 import type {SettingsKind} from '@4mplelab/keebline-zmk';
 import type {KeyboardDefinition} from './definitions';
@@ -30,6 +30,7 @@ export type Diagnostic = {phase: string; message: string; request?: string; elap
 
 export function createKeyboard(listener: (event: SourceEvent) => void, diagnostics?: (event: Diagnostic) => void) {
   // Chirakey lets go of the keyboard first (when the hand-off is on) and gets it back when this session closes.
+  let macOpening: AbortController | undefined;
   const open = async (target: unknown) => {
     const handoff = await acquireFromViewer();
     try {
@@ -55,17 +56,18 @@ export function createKeyboard(listener: (event: SourceEvent) => void, diagnosti
   const swap = (next: typeof real) => { if (source !== real && source !== next) void source.disconnect(); source = next; };
   return {
     /** Must run from a user gesture: the browser shows its device picker. 'mock' is the demo keyboard of a definition. */
-    async connect(kind: Transport | 'mock', demo?: KeyboardDefinition) {
+    async connect(kind: Transport | 'mock', demo?: KeyboardDefinition, discovery?: Discovery) {
       if (kind === 'mock') {
         if (!demo) throw Error('demo: no keyboard definition');
         const {mockSession} = await import('./mock-session');
         const mock = createZmkSource({open: async () => demo.id === 'lism' ? (await import('./mock-lism')).openLisMDemo(demo) : mockSession(demo), input: false});
         offMock(); offMock = mock.subscribe(listener); swap(mock); return mock.connect('mock');
       }
-      const target = isAndroidApp() ? await selectAndroidTarget(kind) : await selectTarget(kind as Transport);
+      const target = isAndroidApp() ? await selectAndroidTarget(kind) : await selectTarget(kind as Transport, discovery);
       diagnostics?.({phase: 'app', message: t('機器を選択')});
       swap(real);
-      await source.connect(target);
+      if(target.kind==='mac-ble')macOpening=target.controller;
+      try{await source.connect(target);}finally{if(target.kind==='mac-ble' && macOpening===target.controller)macOpening=undefined;}
     },
     /** Keymap changes. Only while connected; writing needs Studio unlocked. */
     editor: () => source.editor(),
@@ -81,7 +83,7 @@ export function createKeyboard(listener: (event: SourceEvent) => void, diagnosti
       catch { return undefined; } // The source may close before its status reaches React.
     },
     reload: () => source.reload(),
-    disconnect: () => { if(isAndroidApp())cancelAndroidConnect(); return source.disconnect(); },
-    dispose() { off(); offMock(); void real.disconnect(); return source.disconnect(); },
+    disconnect: () => { macOpening?.abort(); if(isAndroidApp())cancelAndroidConnect(); return source.disconnect(); },
+    dispose() { macOpening?.abort(); off(); offMock(); void real.disconnect(); return source.disconnect(); },
   };
 }

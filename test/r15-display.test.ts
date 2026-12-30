@@ -7,9 +7,9 @@ import {openLisMDemo} from '../src/lib/mock-lism.ts';
 import {lismController,LisMController} from '../src/lib/lism-session.ts';
 
 const home=async()=>lismController(await openLisMDemo({...keyboard,demo} as KeyboardDefinition))!;
-test('R28 starts live and display choices are per receiver, independent of layer edits and Studio save',async()=>{
+test('R30 starts live and display choices are per receiver, independent of layer edits and Studio save',async()=>{
   const x=await home(),y=await home();
-  assert.equal((await x.diagnostics()).release,28);
+  assert.equal((await x.diagnostics()).release,30);
   assert.equal(await x.readDisplay(),1);
   const snapshot=await x.export();
   for(const [next,expected] of [[0,1],[1,0],[3,1],[2,3],[3,2],[0,3],[1,0]]){

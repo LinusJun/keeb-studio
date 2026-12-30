@@ -1,0 +1,50 @@
+{
+  "home-r30": {
+    "sha256_RGB565_36_and_48": "773341bc335617e0c2496c6e2bcf4442dde375261457f7088e8fd4497f135b87",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  },
+  "home-r30-19": {
+    "sha256_RGB565_36_and_48": "b65c9860c7aa71eea80f39ef4e9e078b8befa82cf4af9105870601326256e3c1",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  },
+  "home-r30-classic": {
+    "sha256_RGB565_36_and_48": "f048d88b7e7f3398b98ddc99580030f16be7a0904e82e7e6c5124675f61acb00",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  },
+  "home-r30-classic-19": {
+    "sha256_RGB565_36_and_48": "098fc9f9dcbb94c8f3bed2cc68b41bbec1bf94dd558f3ec5cd580c2356b24f7a",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  },
+  "work-r30": {
+    "sha256_RGB565_36_and_48": "a0cf8c7fc15b038ee59fb032b1fb3d3eadba523ab4cbceacced692e7de5ae855",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  },
+  "work-r30-19": {
+    "sha256_RGB565_36_and_48": "ad2bbfe7fab3b5e866f1ba170ad8fb24a34f9611cf580f8d8a332cbbc9b1c7a1",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  },
+  "work-r30-classic": {
+    "sha256_RGB565_36_and_48": "1b9d5409de70898b631360aa839821f7943a540d8b2e39be91a8b5d899c868ab",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  },
+  "work-r30-classic-19": {
+    "sha256_RGB565_36_and_48": "7e1cd5113bbe7803386af785fe4059ea8ecf6b88bac660dde9fc9f9070a76333",
+    "raw_frames": 300,
+    "GIF_frames": 116,
+    "ms": 9900
+  }
+}

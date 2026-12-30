@@ -8,7 +8,7 @@ import {CLIENT_RELEASE} from '../lib/client-release';
 const en = lang === 'en';
 const layers = [['2','Nav','#7fd6ff','#79d9ff','#6bcf7f'],['3','Mark','#ff9ecf','#ffdb38','#4d96ff'],['4','Device','#48efdd','#37ffcc','#b19cd9']];
 
-function Player({initial, vivid, release, dismiss}:{release:number; initial:'Home'|'Work'; vivid:boolean; dismiss:()=>void}) {
+function Player({initial, vivid, release, large, dismiss}:{release:number; large:boolean; initial:'Home'|'Work'; vivid:boolean; dismiss:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [receiver, select] = useState(initial);
@@ -19,8 +19,10 @@ function Player({initial, vivid, release, dismiss}:{release:number; initial:'Hom
   const playing = motion && !failed;
   const scanner=release>=22;
   // A connected receiver may run an older palette than the app bundles.
-  const version = palette ? (release >= 23 ? 23 : scanner ? 22 : 21) : 20;
-  const prefix=import.meta.env.BASE_URL+'prospector/'+receiver.toLowerCase()+'-r'+version+'.';
+  const version = release>=30 ? 30 : release>=29 ? 29 : palette ? (release >= 23 ? 23 : scanner ? 22 : 21) : 20;
+  const variant=version>=29 ? (palette?'':'-classic')+(large?'-19':'') : '';
+  const prefix=import.meta.env.BASE_URL+'prospector/'+receiver.toLowerCase()+'-r'+version+variant+'.';
+  const highlights:Record<string,string>={'2':'#93e798','3':'#78bbff','4':'#c5abff'};
   const src = prefix+(playing?'gif':'png')+(take?'?play='+take:'');
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -63,10 +65,10 @@ function Player({initial, vivid, release, dismiss}:{release:number; initial:'Hom
           </p>
           <div className="flex items-center justify-evenly gap-2 py-1">
             {layers.map(([n,name,classic,bright,soft])=><span key={n} className="inline-flex items-center gap-1.5 text-xs font-medium">
-              <b className="flex size-5 items-center justify-center rounded-md bg-[#101926] text-[13px]" style={{color:palette?(scanner?soft:bright):classic}}>{n}</b>{name}
+              <b className="flex size-5 items-center justify-center rounded-md bg-[#101926] text-[13px]" style={{color:version>=29?highlights[n]:palette?(scanner?soft:bright):classic}}>{n}</b>{name}
             </span>)}
           </div>
-          <p className="text-center text-xs leading-relaxed text-muted">{en?'A corner number shows the layer opened by holding the key.':'左下角的数字表示长按进入的层。'}</p>
+          <p className="text-center text-xs leading-relaxed text-muted">{version>=30?(en?'Corner numbers show hold layers. Pressing a key lights it and its center preview. The colored number at bottom right shows the selected Bluetooth profile.':'键帽角标表示长按层。按键与中央弹字同步高亮，右下角的彩色数字表示选中的蓝牙槽位。'):version>=29?(en?'Hold to open the layer in the top right. Key presses light up in the layer color and briefly appear in the center.':'右上角数字表示长按进入的层。按下时按层着色，中央短暂显示键名。'):(en?'A corner number shows the layer opened by holding the key.':'左下角的数字表示长按进入的层。')}</p>
           {failed&&<p role="status" className="text-xs text-muted">{en?'Showing a still. Try playing again.':'已切到静帧，可重新播放。'}</p>}
           <div className="flex gap-2">
             <button type="button" data-preview-motion className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-line text-sm font-medium"
@@ -89,7 +91,7 @@ function Player({initial, vivid, release, dismiss}:{release:number; initial:'Hom
 }
 
 /** A local viewer only. No controller, form submit, USB or BLE exchange. */
-export function ReceiverPreview({role=1,vivid=true,release=CLIENT_RELEASE}:{role?:number;vivid?:boolean;release?:number}) {
+export function ReceiverPreview({role=1,vivid=true,release=CLIENT_RELEASE,large=false}:{large?:boolean;role?:number;vivid?:boolean;release?:number}) {
   const [open, show]=useState(false);
   return <>
     <button type="button" data-preview-open aria-haspopup="dialog" className="inline-flex min-h-11 shrink-0 items-center gap-2 text-sm font-medium text-text hover:underline"
@@ -99,6 +101,6 @@ export function ReceiverPreview({role=1,vivid=true,release=CLIENT_RELEASE}:{role
       </svg>
       {en?'Screen animation':'屏幕动画'}
     </button>
-    {open && createPortal(<Player release={release} vivid={vivid} initial={role===2?'Work':'Home'} dismiss={()=>show(false)}/>, document.body)}
+    {open && createPortal(<Player release={release} large={large} vivid={vivid} initial={role===2?'Work':'Home'} dismiss={()=>show(false)}/>, document.body)}
   </>;
 }

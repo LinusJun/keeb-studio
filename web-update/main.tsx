@@ -126,7 +126,7 @@ function Update(){
             <p>接上 USB 数据线，保持设备正常开机。先保存配置并断开配置工具。选择串口后，网页会读取型号和版本。</p>
             {!supported&&<p className="warn">当前环境无法使用 Web Serial。请在电脑上单独打开此网页。</p>}
             <button className="primary" disabled={busy||!supported||!release} onClick={()=>void run(connect)}>{busy?(release?'正在读取…':'检查版本…'):'连接 USB 设备'}</button>
-            <p className="hint">有多个同名串口时，若无响应，请换另一个。连接本身不会写入固件。</p>
+            <p className="hint">{/Mac/.test(navigator.platform)?'Mac 上出现三个 LisM 串口时，更新页先选末尾为 1 的那项。改键位请回配置页选末尾为 6 的那项。':'请选择用于更新的 LisM 串口。'}连接本身不会写入固件。</p>
           </>}
           {step==='preview'&&device&&<>
             <p>{same?'无需更新。只有需要修复当前安装时才重新写入。':'网页已匹配这块板子的固件。请确认板子和版本，更新时保持供电。'}</p>

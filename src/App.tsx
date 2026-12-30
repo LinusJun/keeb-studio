@@ -1,6 +1,8 @@
 import {LisMAssistant} from './components/LisMAssistant';
 import {screenCleanup} from './lib/lism-keymap-policy';
 import {usbWaitMessage} from './update/ota';
+import {BrowserConnectionHelp} from './components/BrowserConnectionHelp';
+import type {Discovery} from '@4mplelab/keebline-zmk/browser';
 import {StudioConnection, type StartPhase} from './components/StudioConnection';
 import {ReleaseInfo} from './components/ReleaseInfo';
 import {ReceiverPreview} from './components/ReceiverPreview';
@@ -123,6 +125,7 @@ export function App() {
   }, []);
   const demoMode = useRef(false);
   const [drawerVersion, setDrawerVersion] = useState(0);
+  const [macNative,setMacNative]=useState(false);
   const [transport, setTransport] = useState<Transport | 'mock' | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   /** コンボ・マクロ opened from a key's マクロ / タップダンス: that tab, with that one chosen. */
@@ -132,7 +135,7 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   // The connection ended without 切断 (the keyboard, the link, or another app on it): said on the start screen.
   const [lost, setLost] = useState(false);
-  const lastUsbError = useRef('');
+  const lastLinkError = useRef('');
   const wasLive = useRef(false), leaving = useRef(false);
   const ask = useAsk();
   /** The trackpad half clicked on the keymap, shown first on the trackpad page. */
@@ -207,7 +210,7 @@ export function App() {
         }
       }
     }, event => {
-      if(event.phase==='usb-end')lastUsbError.current=event.message;
+      if(event.phase==='usb-end'||event.phase==='mac-end')lastLinkError.current=event.message;
       timing.log(event);
       if (snapshotRef.current || leaving.current || demoMode.current) return;
       if (event.phase === 'transport') setPhase('handshake');
@@ -434,13 +437,13 @@ export function App() {
 
   useEffect(() => { if (edit.ready) timing.log({phase: 'app', message: t('編集の準備完了')}); }, [edit.ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const connect = async (chosen: Entry, kind: Transport | 'mock') => {
+  const connect = async (chosen: Entry, kind: Transport | 'mock', discovery?: Discovery) => {
     if (opening.current || leaving.current || (kind !== 'mock' && phase !== 'idle')) return;
     opening.current = kind !== 'mock';
-    setChecked(false); setPhase(kind==='mock'?'opening':'selecting');
-    lastUsbError.current='';
+    setMacNative(discovery==='mac'); setChecked(false); setPhase(kind==='mock'?'opening':'selecting');
+    lastLinkError.current='';
     setError(''); setLost(false); setEntry(chosen); entryRef.current = chosen; rejected.current = false; setTransport(kind); timing.start(kind); demoMode.current = kind === 'mock';
-    try { await keyboard.current?.connect(kind, chosen); }
+    try { await keyboard.current?.connect(kind, chosen, discovery); }
     catch (e) {
       const name = (e as Error).name;
       // Browser picker cancellation is quiet. A failed handshake must remain visible.
@@ -494,9 +497,9 @@ export function App() {
   }, [definition, setPage]);
 
   if (snapshot && !snapshot.demo) wasLive.current = true;
-  if (!snapshot || !shown) return <><Start onConnect={connect} onDemo={demo}
+  if (!snapshot || !shown) return <><Start macNative={macNative} onConnect={connect} onDemo={demo}
     phase={phase} role={lismController(studio())?.state?.role} checked={checked} onCheck={checkUnlock} onClose={leave}
-    error={phase === 'failed' ? status?.message || t('接続できませんでした：') : error || (lost ? window.LisMNative && transport==='usb' ? (usbWaitMessage() ? '' : lastUsbError.current || 'USB 配置连接已结束，请重新连接') : t('キーボードとの接続が切れました。') : '')}
+    error={phase === 'failed' ? status?.message || t('接続できませんでした：') : error || (lost ? window.LisMNative && transport==='usb' ? (usbWaitMessage() ? '' : lastLinkError.current || 'USB 配置连接已结束，请重新连接') : lastLinkError.current || t('キーボードとの接続が切れました。') : '')}
     transport={transport} theme={appearance.look.theme} onTheme={theme => appearance.update({theme})} />{timing.panel}</>;
 
   const matched = definition;
@@ -917,15 +920,15 @@ const lastKey = 'last-keyboard';
 const lastKeyboard = () => { try { return localStorage.getItem(lastKey); } catch { return null; } };
 
 /** 入り口 (screen design): one card per keyboard in src/keyboards/ with its connection buttons, then the demo and links. */
-function Start({onConnect, onDemo, error, phase, role, checked, onCheck, onClose, transport, theme, onTheme}: {
-  onConnect: (entry: Entry, kind: Transport | 'mock') => void; onDemo: (entry: Entry) => void; error: string; phase: StartPhase; role?: number; checked: boolean; onCheck: () => void; onClose: () => void;
+function Start({macNative, onConnect, onDemo, error, phase, role, checked, onCheck, onClose, transport, theme, onTheme}: {
+  macNative:boolean; onConnect: (entry: Entry, kind: Transport | 'mock', discovery?: Discovery) => void; onDemo: (entry: Entry) => void; error: string; phase: StartPhase; role?: number; checked: boolean; onCheck: () => void; onClose: () => void;
   /** How the last connection was tried (for the USB hint under an error). */
   transport: Transport | 'mock' | null;
   theme: Appearance['theme']; onTheme: (theme: Appearance['theme']) => void;
 }) {
   const connecting = phase !== 'idle';
   const last = lastKeyboard();
-  const unsupported = !support.usb && !support.ble;
+  const unsupported = !support.usb && !support.ble && !document.querySelector('meta[name="lism-corebluetooth"]');
   const button = (primary: boolean) => `min-w-[140px] flex-1 whitespace-nowrap rounded-md px-3 py-3 text-sm font-medium disabled:opacity-40 ${primary ? 'bg-text text-ground' : 'border border-text bg-panel'}`;
   return (
     <div className="flex min-h-full flex-col">
@@ -972,13 +975,10 @@ function Start({onConnect, onDemo, error, phase, role, checked, onCheck, onClose
                   <button disabled={!support.ble} onClick={() => onConnect(d, 'ble')} className={button(true)}>{t('BLE でつなぐ')}</button>
                   <button disabled={!support.usb} onClick={() => onConnect(d, 'usb')} className={button(false)}>{t('USB でつなぐ')}</button>
                 </div>
-                <p className="text-help leading-relaxed text-muted">{window.LisMNative
-                  ? (lang==='en'?'USB · Allow access to your Home or Work receiver running R16 or later. No keyboard shortcut needed. For BLE, select your phone profile and unlock when prompted.':'USB 直连 Home 或 Work，允许系统访问即可进入。免按键需要 R16 或更新版本的接收器。蓝牙连接请先切到手机槽位，再按提示解锁。')
-                  : lang === 'en'
-                  ? 'Select your device first. Unlock on the keyboard when prompted. For BLE, use the profile connected to this device.'
-                  : '先连接，再按提示解锁。使用 BLE 时，请先切到当前手机或电脑对应的蓝牙配置。'}</p>
+                {window.LisMNative ? <p className="text-help leading-relaxed text-muted">{lang==='en'?'USB · Allow access to your Home or Work receiver running R16 or later. No keyboard shortcut needed. For BLE, select your phone profile and unlock when prompted.':'USB 直连 Home 或 Work，允许系统访问即可进入。免按键需要 R16 或更新版本的接收器。蓝牙连接请先切到手机槽位，再按提示解锁。'}</p>
+                  : <BrowserConnectionHelp ble={support.ble} connect={which=>onConnect(d,'ble',which)} />}
               </div>}
-              <StudioConnection device={d} phase={phase} transport={transport} role={role} error={error}
+              <StudioConnection macNative={macNative} device={d} phase={phase} transport={transport} role={role} error={error}
                 checked={checked} onCheck={onCheck} onClose={onClose} />
               <div className="-mx-3 flex flex-col gap-1 border-t border-line pt-3">
                 {/* Each keyboard's own demo (its keymap and modules), without a keyboard. */}

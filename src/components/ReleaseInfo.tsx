@@ -5,6 +5,8 @@ import {CLIENT_RELEASE} from '../lib/client-release';
 
 const en = lang === 'en';
 const sections = en ? [
+  ['R30 · Color splashes', 'Home and Work use the status font for key letters and numbers. The key and its center preview light up together with different colors of paint behind them. Scanner restores yellow modifiers, orange Caps and green Num. Each active Bluetooth profile has its own color. R28 and R29 halves and joysticks can stay installed.'],
+  ['R29 · Live keyboard', 'Home and Work now show white labels on dark keys, layer colors on press and a brief preview in the center. Each receiver frees 6.5 KiB of static RAM. Update the two receivers one at a time. R28 keyboard halves and joystick modules can stay on R28.'],
   ['R28 · USB receiver updates', 'With R28 or later installed on Home or Work, confirm a direct USB update on Android without pressing any keys. Older receivers need one last unlock to install R28. Keep power connected until restart. BLE still requires unlock.'],
   ['R27 · Phone USB updates', 'All six signed R27 images are included. Back up first. On Android, connect Home or Work by USB, then open Device → USB firmware update. Keep the cable attached after 100% until the receiver restarts. Reconnect and verify R27.'],
   ['R26 · Host settings', 'Open Connection to set an advertised name, per-device transmit power, keyboard layout and Ctrl / Command rules. Modules now selects a scroll mode per layer. Backup includes Game holds and receiver display preferences.'],
@@ -24,6 +26,8 @@ const sections = en ? [
   ['Compatibility', 'R8 introduced the expanded configuration. R9 adds web USB updates. R10 adds Bluetooth updates and axis swap. R11 reduces receiver RAM use without changing key mappings.'],
   ['How to update', 'Back up and save first. Select one device and check its role. R10 and later can use Bluetooth on supported targets. For first installation or recovery, use the matching USB image on a computer.'],
 ] : [
+  ['R30 · 多彩泼墨', 'Home 和 Work 的键盘字母与数字改用顶栏同款字体。按键与中央弹字同步高亮，背景泼墨逐次换色。Scanner 顶栏的修饰键亮黄，CAP 橙色，NUM 薄荷绿。右下角 1–5 选中时分别为天蓝、薄荷绿、亮黄、玫粉和淡紫。左右手、摇杆已装 R28 或 R29 的可继续使用。'],
+  ['R29 · 实时键盘', 'Home 和 Work 使用深色键帽、白色字母和英文长按标记。按键按层着色，键盘中间短暂显示键名。每只接收器节省 6.5 KiB 静态内存。请分别更新两只接收器，已装 R28 的左右手和摇杆无需更新。'],
   ['R28 · 手机 USB 更新', 'Home 或 Work 装好 R28 后，手机 USB 直连更新和核对版本只需在 App 操作。旧版首次升级仍需按键解锁一次，也可用电脑刷对应 UF2。传输后请保持供电直至重启。蓝牙更新仍需解锁。'],
   ['R27 · 内存优化与手机更新', '内置六份 R27 签名固件。先备份配置，再用安卓手机 USB 直连 Home 或 Work，打开「设备 → USB 固件更新」。传输到 100% 后保持接线，等接收器重启，再重连核对 R27。'],
   ['R26 · 无线与主机', '连接页可读信号、改广播名、分别设置功率以及 USB 和蓝牙槽位的 US／JIS、Ctrl／Command 规则。模块页可按层设置滚动。完整备份包含 Game 续按和接收器显示选项。升级时请保留现有配对。'],
@@ -59,7 +63,7 @@ export function ReleaseInfo() {
         <button type="button" className="rounded-lg border border-line px-3 py-2 text-sm" onClick={() => ref.current?.close()}>{en ? 'Close' : '关闭'}</button>
       </div>
       <div className="space-y-4 p-5 text-sm leading-relaxed">
-        <div className="text-muted">2026-12-30 · {en ? 'Adapted from Keeb Studio 1.9.3' : '适配 Keeb Studio 1.9.3 · LisM v2.4.0'}</div>
+        <div className="text-muted">2026-12-31 · {en ? 'Adapted from Keeb Studio 1.9.3' : '适配 Keeb Studio 1.9.3 · LisM v2.4.0'}</div>
         {sections.map(([title, text]) => <section key={title}><h3 className="mb-1 font-semibold">{title}</h3><p className="text-muted">{text}</p></section>)}
       </div>
     </dialog>, document.body)}
