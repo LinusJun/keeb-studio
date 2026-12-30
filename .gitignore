@@ -3,3 +3,8 @@ dist/
 *.tsbuildinfo
 .DS_Store
 public/trackpad/
+android/.gradle/
+android/local.properties
+android/**/build/
+android/app/src/main/assets/
+.android-build/

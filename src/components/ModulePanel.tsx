@@ -9,6 +9,7 @@ import {KeyEditor} from './KeyEditor';
 import {ModuleIcon} from './ModuleIcon';
 import {t} from '../lib/i18n';
 import {Switch} from './ui/switch';
+import {LisMPointerSettings, type LisMPointerSettingsProps} from './LisMPointerSettings';
 
 interface Props {
   slot: Slot; type: string; typeName: string;
@@ -17,6 +18,7 @@ interface Props {
   /** Key bindings of the socket keys go through the keymap editor (saved with the keymap). */
   bindingAt: (position: number) => ZmkBinding | undefined; applyKey: (position: number, b: ZmkBinding) => void; codeOf: (b: ZmkBinding) => string;
   encoder: SettingsClient | null; pointer: SettingsClient | null;
+  lismPointer?: LisMPointerSettingsProps;
   /** Turns and trackball settings: they wait for the header's 「保存」. */
   ms: ModuleSettings;
   /** The trackball's size for the drawing (this browser only), as on the module page. */
@@ -47,7 +49,7 @@ export function ModulePanel(p: Props) {
         <span className="text-help text-muted">{t(p.slot.label)} ・ {p.typeName}{p.type === 'trackball' ? '' : t` ・ レイヤー ${p.layer.index} ${p.layer.name}`}</span>
         <button className="ml-auto text-muted hover:text-text" onClick={p.onClose} aria-label={t('閉じる')}>×</button>
       </div>
-      {p.type === 'trackball' ? <><BallSize {...p} /><PointerSettings {...p} /></> : (
+      {p.type === 'trackball' ? <><BallSize {...p} />{p.lismPointer ? <LisMPointerSettings {...p.lismPointer} /> : <PointerSettings {...p} />}</> : (
         <div className="flex flex-wrap items-start gap-6">
           <div className="flex max-w-80 flex-[1_1_260px] flex-col gap-1">
             <span className="mb-1 flex items-center gap-2 text-muted"><ModuleIcon type={p.type} size={40} /></span>

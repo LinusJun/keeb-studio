@@ -7,7 +7,7 @@ interface Props {
   layers: {id: number; name: string}[]; current: number; onSelect: (index: number) => void;
   /** Absent: this keyboard (or the demo) cannot change layers right now. */
   edit?: {
-    canAdd: boolean; maxName: number; busy: boolean;
+    canAdd: boolean; maxName: number; busy: boolean; fixedOrder?: boolean;
     uses: (layerId: number) => number;
     onAdd: () => void; onRename: (id: number, name: string) => void; onMove: (from: number, to: number) => void; onRemove: (index: number) => void;
   };
@@ -35,9 +35,9 @@ export function LayerBar({layers, current, onSelect, edit, loading}: Props) {
             <div role="menu" className="absolute left-0 top-full z-20 mt-1 w-56 rounded-md border border-line bg-panel p-1 shadow-lg">
                 {!confirm ? <>
                   <button role="menuitem" className={item} onClick={() => { setMenu(false); setRenaming(true); }}>{t('名前を変更')}</button>
-                  <button role="menuitem" className={item} disabled={i === 0 || edit.busy} onClick={() => { setMenu(false); edit.onMove(i, i - 1); onSelect(i - 1); }}>{t('左へ移動')}</button>
-                  <button role="menuitem" className={item} disabled={i === layers.length - 1 || edit.busy} onClick={() => { setMenu(false); edit.onMove(i, i + 1); onSelect(i + 1); }}>{t('右へ移動')}</button>
-                  <button role="menuitem" className={`${item} text-accent-text`} disabled={layers.length <= 1 || edit.busy} onClick={() => setConfirm(true)}>{t('削除…')}</button>
+                  <button role="menuitem" className={item} disabled={edit.fixedOrder || i === 0 || edit.busy} onClick={() => { setMenu(false); edit.onMove(i, i - 1); onSelect(i - 1); }}>{t('左へ移動')}</button>
+                  <button role="menuitem" className={item} disabled={edit.fixedOrder || i === layers.length - 1 || edit.busy} onClick={() => { setMenu(false); edit.onMove(i, i + 1); onSelect(i + 1); }}>{t('右へ移動')}</button>
+                  <button role="menuitem" className={`${item} text-accent-text`} disabled={edit.fixedOrder || layers.length <= 1 || edit.busy} onClick={() => setConfirm(true)}>{t('削除…')}</button>
                 </> : (
                   <div className="flex flex-col gap-2 p-2 text-[13px]">
                     <span>{t`「${layer?.name || i}」を削除しますか？`}{edit.uses(l.id) ? t`このレイヤーを使うキーが ${edit.uses(l.id)} 個あります（そのキーは働かなくなります）。` : ''}{t('元に戻す（⌘Z）か、保存する前なら破棄で戻せます。')}</span>

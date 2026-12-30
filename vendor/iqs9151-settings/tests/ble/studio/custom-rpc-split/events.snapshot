@@ -1,0 +1,3 @@
+host <dbg> ble_studio_host: handle_frame: [RPC RESPONSE 1]
+host <dbg> ble_studio_host: handle_frame: [RPC RESPONSE 2]
+host <dbg> ble_studio_host: handle_frame: [ALL RESPONSES RECEIVED]

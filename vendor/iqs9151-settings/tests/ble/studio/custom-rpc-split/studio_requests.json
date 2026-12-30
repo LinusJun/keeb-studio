@@ -1,0 +1,18 @@
+[
+  {
+    "custom": {
+      "listCustomSubsystems": {}
+    }
+  },
+  {
+    "custom": {
+      "call": {
+        "subsystemIndex": 0,
+        "payload": {
+          "$type": "simplelab.iqs9151_settings.Request",
+          "getPointerSpeed": {}
+        }
+      }
+    }
+  }
+]

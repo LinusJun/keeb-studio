@@ -2,6 +2,7 @@
  * Fake runtime settings modules for the demo keyboard (キーボードなしで試す) and the tests.
  * Requests arrive as the objects the app sends; answers are what settingsClient returns ({type, value}).
  */
+import inventory from '../../docs/lism-integration/firmware-inventory.json' with {type: 'json'};
 type Answer = {type: string; value: any};
 type Handler = (request: Record<string, any>) => Answer;
 
@@ -11,7 +12,7 @@ const processor = (id: number, name: string, extra: Record<string, unknown> = {}
   xyToScrollEnabled: false, xySwapEnabled: false, xInvert: false, yInvert: false, ...extra,
 });
 
-export function mockSettings(): Record<string, Handler> {
+export function mockSettings(lismBehaviorIds?: Map<string, number>): Record<string, Handler> {
   const rotations = new Map<string, {cw: any; ccw: any}>();
   rotations.set('0/0', {cw: {behaviorId: 8, param1: 0xffff, param2: 0, tapMs: 20}, ccw: {behaviorId: 8, param1: 1, param2: 0, tapMs: 20}});
   rotations.set('1/0', {cw: {behaviorId: 8, param1: 0xffff, param2: 0, tapMs: 20}, ccw: {behaviorId: 8, param1: 1, param2: 0, tapMs: 20}});
@@ -34,18 +35,33 @@ export function mockSettings(): Record<string, Handler> {
   const kp = (u: number) => ({behaviorId: 1, param1: 0x70000 | u, param2: 0});
   // ( and ): shift + 9 / 0, as on LisM
   let combos: any[] = [[12, 13, 0x26], [16, 17, 0x27], [0, 4, 0x2b]].map(([a, c, u], index) => ({index, name: '', keyPositions: [a, c], behavior: {...kp(u), param1: (0x02 << 24 | 0x70000 | u) >>> 0}, layerMask: 1, enabled: true, timeoutMs: 0, requirePriorIdleMs: 0, slowReleaseOverride: 0, source: 1}));
+  if (lismBehaviorIds) combos = inventory.combos.map((c, index) => {
+    const behaviorId = lismBehaviorIds.get(c.binding.behavior);
+    if (behaviorId === undefined) throw Error(`Missing demo behavior: ${c.binding.behavior}`);
+    return {index, name:c.source_name, keyPositions:c.positions,
+      behavior:{behaviorId,param1:c.binding.params[0] ?? 0,param2:c.binding.params[1] ?? 0},
+      layerMask:c.layers.reduce((mask,l) => mask | (1 << l),0), enabled:true,
+      timeoutMs:c.timeout_ms,requirePriorIdleMs:c.require_prior_idle_ms,
+      slowReleaseOverride:c.slow_release ? 1 : 2,source:1};
+  });
   let savedCombos = structuredClone(combos);
-  const comboGlobal = {timeoutMs: 50, slowRelease: false, maxCombo: 16, requirePriorIdleMs: 0};
-  let macros: any[] = [{slot: 0, name: '署名', steps: [{keyTapSequence: {packedKeys: [0x80 | 0x0b, 0x0c]}}, {delay: {delayMs: 30}}]}];
+  const comboGlobal = {timeoutMs: 50, slowRelease: false, maxCombo: lismBehaviorIds ? 32 : 16, requirePriorIdleMs: 0};
+  let macros: any[] = [{slot: 0, name: '签名', steps: [{keyTapSequence: {packedKeys: [0x80 | 0x0b, 0x0c]}}, {delay: {delayMs: 30}}]}];
   let savedMacros = structuredClone(macros);
   let macroTapMs = 30;
-  let tds: any[] = [{index: 0, name: 'Q / 2回 Esc', config: {singleBinding: kp(0x14), doubleBinding: kp(0x29)}}];
+  let tds: any[] = [{index: 0, name: 'Q／双击 Esc', config: {singleBinding: kp(0x14), doubleBinding: kp(0x29)}}];
   let savedTds = structuredClone(tds);
-  const ble: any[] = [{name: '仕事の Mac', address: 'D4:3A:2C:00:00:91', isOpen: false, isConnected: true, isActive: true},
+  const ble: any[] = [{name: '工作 Mac', address: 'D4:3A:2C:00:00:91', isOpen: false, isConnected: true, isActive: true},
     {name: 'iPad', address: '7C:1E:52:00:00:0A', isOpen: false, isConnected: false, isActive: false},
     ...[2, 3, 4].map(() => ({name: '', address: '', isOpen: true, isConnected: false, isActive: false}))];
   const ht = (tappingTermMs: number, flavor: number) => ({tappingTermMs, quickTapMs: tappingTermMs === 300 ? 0 : 300, requirePriorIdleMs: 0, flavor, retroTap: false, holdWhileUndecided: false, holdWhileUndecidedLinger: false, holdTriggerOnRelease: false});
   const holdTaps = [{name: 'mod_tap', defaults: ht(300, 1), current: ht(300, 1)}, {name: 'layer_tap', defaults: ht(200, 2), current: ht(200, 2)}];
+  if (lismBehaviorIds) Object.values(inventory.hold_taps).forEach((c, i) => {
+    const params = {tappingTermMs:c.tapping_term_ms,quickTapMs:c.quick_tap_ms,requirePriorIdleMs:c.require_prior_idle_ms,
+      flavor:c.flavor === 'balanced' ? 1 : 2,retroTap:c.retro_tap,holdWhileUndecided:c.hold_while_undecided,
+      holdWhileUndecidedLinger:c.hold_while_undecided_linger,holdTriggerOnRelease:c.hold_trigger_on_release};
+    holdTaps[i].defaults = {...params}; holdTaps[i].current = {...params};
+  });
   let holdSaved = structuredClone(holdTaps.map(x => x.current));
   // zmk-vfx-status-led, with LisM's values (battery 30 / 20 / 10 %).
   const ledDefaults = {brightness: 100, showMs: 2000, batteryHigh: 30, batteryLow: 20, batteryCritical: 10,
@@ -71,7 +87,7 @@ export function mockSettings(): Record<string, Handler> {
   const osProfiles = [3, 5, 0, 0, 0].map((detected, index) => ({index, bonded: index < 2, connected: index === 0, detected, override: 0, effective: detected}));
   const size = (m: any) => 1 + m.steps.length * 3;
   const one = (request: Record<string, any>) => Object.entries(request)[0] as [string, any];
-  return {
+  const handlers: Record<string, Handler> = {
     cormoran__runtime_combo: request => {
       const [kind, r] = one(request);
       if (kind === 'getGlobalSettings') return {type: kind, value: {settings: comboGlobal}};
@@ -189,4 +205,8 @@ export function mockSettings(): Record<string, Handler> {
     },
     cormoran_rip: request => { const [kind, r] = Object.entries(request)[0] as [string, any]; return rip[kind]?.(r) ?? {type: 'error', value: {message: `mock: ${kind}`}}; },
   };
+  // LisM demo advertises only implemented capabilities. Other upstream panels
+  // stay explicitly unsupported until their real firmware backend is present.
+  return lismBehaviorIds ? Object.fromEntries(Object.entries(handlers).filter(([id]) =>
+    ['cormoran__runtime_combo','keeb__hold_tap'].includes(id))) : handlers;
 }

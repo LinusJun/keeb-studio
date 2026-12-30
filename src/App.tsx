@@ -1,4 +1,10 @@
-import {Fragment, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {LisMAssistant} from './components/LisMAssistant';
+import {screenCleanup} from './lib/lism-keymap-policy';
+import {usbWaitMessage} from './update/ota';
+import {StudioConnection, type StartPhase} from './components/StudioConnection';
+import {ReleaseInfo} from './components/ReleaseInfo';
+import {ReceiverPreview} from './components/ReceiverPreview';
+import {Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import type {Snapshot, SourceEvent} from '@4mplelab/keebline';
 import {createKeyboard, support, type Diagnostic, type Transport} from './lib/keyboard';
 import {definitions, matchDefinition, type KeyboardDefinition} from './lib/definitions';
@@ -15,6 +21,7 @@ import {KeyEditor} from './components/KeyEditor';
 import {SaveBar} from './components/SaveBar';
 import {LayerBar} from './components/LayerBar';
 import {ModulePage} from './components/ModulePage';
+import {LisMPointerSettings} from './components/LisMPointerSettings';
 import {HelpButton, openHelp} from './components/HelpPage';
 import {helpTopic} from './help/pages';
 import {PrivacyLink} from './components/PrivacyPage';
@@ -22,15 +29,17 @@ import {SocialLinks} from './components/SocialLinks';
 import {Header, UnlockMap, type Notice} from './components/Header';
 import {ModulePanel} from './components/ModulePanel';
 import {ComboPage} from './components/ComboPage';
+import {GameHoldPanel} from './components/GameHoldPanel';
 import {TimingPage} from './components/TimingPage';
 import {LedPage} from './components/LedPage';
 import {ConnectionPage, DevicePage} from './components/SettingsPages';
 import {AppearancePage} from './components/AppearancePage';
 import {BackupPage} from './components/BackupPage';
 import {PresetMenu} from './components/PresetMenu';
+import {LisMPicture} from './components/LisMPicture';
 import {KeyboardPicture} from './components/KeyboardPicture';
 import {ExternalIcon} from './components/ExternalIcon';
-import {holdColors, useAppearance, type Appearance} from './lib/appearance';
+import {legendName, legendOf, useAppearance, type Appearance} from './lib/appearance';
 import {isOutdated, latestRelease, readBuild, watchBattery} from './lib/device';
 import {useRuntime} from './lib/use-runtime';
 import {definitionAt, go, keyboardPath, readRoute, type Page} from './lib/route';
@@ -54,6 +63,8 @@ import {JIS_MAP, has as hasMap, type LayoutShiftState} from './lib/layout-shift'
 import {history} from './lib/history';
 import {useModuleSettings} from './lib/use-module-settings';
 import {useModuleChanges} from './lib/use-module-changes';
+import {lismController, type LisMController} from './lib/lism-session';
+import {LisMConfig, LisMStatus} from './components/LisMConfig';
 
 type Status = Extract<SourceEvent, {type: 'status'}>;
 type Entry = KeyboardDefinition;
@@ -62,6 +73,17 @@ const stored = <T extends string>(key: string, fallback: T, allowed: T[]): T => 
   try { const v = localStorage.getItem(key) as T | null; return v && allowed.includes(v) ? v : fallback; } catch { return fallback; }
 };
 const store = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* per-viewer convenience only */ } };
+
+function LisMReadProgress({control}:{control:LisMController}) {
+  const percent=useSyncExternalStore(control.onReadProgress,control.readProgress);
+  if(percent===null)return null;
+  const label=lang==='en'?'Reading device settings':'正在读取扩展配置';
+  return <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-text shadow-lg">
+    <span>{label}</span>
+    <progress aria-label={label} value={percent} max={100} className="h-1.5 min-w-0 flex-1 accent-emerald-500" />
+    <span className="w-10 text-right tabular-nums">{percent}%</span>
+  </div>;
+}
 
 export function App() {
   const [entry, setEntry] = useState<Entry | undefined>();
@@ -72,6 +94,11 @@ export function App() {
   const [loadingRest, setLoadingRest] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState('');
+  // A locked Studio session owns the connection before the first keymap exists.
+  const [phase, setPhase] = useState<StartPhase>('idle');
+  const [checked, setChecked] = useState(false);
+  const opening = useRef(false);
+  const checking = useRef(false);
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [moduleOpen, setModuleOpen] = useState<string | null>(null);
@@ -105,6 +132,7 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   // The connection ended without 切断 (the keyboard, the link, or another app on it): said on the start screen.
   const [lost, setLost] = useState(false);
+  const lastUsbError = useRef('');
   const wasLive = useRef(false), leaving = useRef(false);
   const ask = useAsk();
   /** The trackpad half clicked on the keymap, shown first on the trackpad page. */
@@ -122,8 +150,8 @@ export function App() {
   const [saving, setSaving] = useState(false);
   const savingNow = useRef(false);
   const once = (work: () => Promise<void>) => async () => {
-    if (savingNow.current) return;
-    savingNow.current = true; setSaving(true);
+    if (savingNow.current || busyAny || (lismSession && (!edit.ready || status?.state!=='ready'))) return;
+    savingNow.current = true; setJustSaved(false); setSaving(true);
     try { await work(); } finally { savingNow.current = false; setSaving(false); }
   };
   const hasKeyboard = !!snapshot;
@@ -132,6 +160,7 @@ export function App() {
   /** Names of the runtime tap dances / macros by index, so a key bound to &rtd 0 shows "Q / 2回 Esc", not "rtd". */
   const [entryNames, setEntryNames] = useState<{rtd: Map<number, string>; rmacro: Map<number, string>}>({rtd: new Map(), rmacro: new Map()});
   const keyboard = useRef<ReturnType<typeof createKeyboard> | null>(null);
+  const studio = useCallback(() => { try { return keyboard.current?.studio() ?? null; } catch { return null; } }, []);
   const timing = useTiming();
   const appearance = useAppearance(snapshot?.deviceName ?? '');
   // 使用する OS 'auto': the OS the keyboard detected for the connection it is on (read again now and then: the
@@ -155,15 +184,35 @@ export function App() {
         }
         if (!demoMode.current && d) store(lastKey, d.id);
         timing.log({phase: 'app', message: event.partial ? t('最初のレイヤーを表示') : t('キーマップを表示')});
+        setPhase('idle'); setChecked(false);
         setSnapshot(event.snapshot); setLoadingRest(!!event.partial);
         if (!event.partial) setGeneration(g => g + 1);
         setLayer(l => (l < event.snapshot.layers.length ? l : 0));
       }
       if (event.type === 'status') {
         setStatus(event);
-        if (event.state === 'disconnected') { if (wasLive.current && !leaving.current) setLost(true); wasLive.current = false; setSnapshot(s => (s?.demo ? s : null)); setSelected(null); setLoadingRest(false); rejected.current = false; }
+        if (event.state === 'disconnected') {
+          // connect() also emits this while disposing the previous source, before it opens the picker target.
+          if (wasLive.current && !leaving.current) setLost(true);
+          wasLive.current = false;
+          setPhase('idle'); setChecked(false);
+          setSnapshot(s => (s?.demo ? s : null)); setSelected(null); setLoadingRest(false); rejected.current = false;
+        } else if (!snapshotRef.current && !leaving.current) {
+          if (event.state === 'connecting') setPhase('opening');
+          if (event.state === 'locked' || event.state === 'error') {
+            wasLive.current = true;
+            setPhase(event.state === 'locked' ? 'locked' : 'failed');
+            setChecked(event.state === 'locked' && checking.current);
+          }
+        }
       }
-    }, timing.log);
+    }, event => {
+      if(event.phase==='usb-end')lastUsbError.current=event.message;
+      timing.log(event);
+      if (snapshotRef.current || leaving.current || demoMode.current) return;
+      if (event.phase === 'transport') setPhase('handshake');
+      if (event.phase === 'keymap' && event.state !== 'error') setPhase('reading');
+    });
     keyboard.current = kb;
     return () => { void kb.dispose(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -198,18 +247,22 @@ export function App() {
   const definition = useMemo(() => (snapshot ? (snapshot.demo ? entry : matchDefinition(snapshot.deviceName)) : undefined), [snapshot?.deviceName, snapshot?.demo, entry]); // eslint-disable-line react-hooks/exhaustive-deps
   setCustomBehaviors(definition?.behaviors); // read while drawing the keys below (labels, そのほかの動作)
   const mods = useModules(openZeroShift, generation, definition);
-  const moduleChanges = useModuleChanges({definition, sockets: mods.sockets, zeroshift: openZeroShift, layers: edit.layers, behaviors: edit.behaviors,
+  const lismSession = connected ? lismController(studio()) : undefined;
+  const moduleChanges = useModuleChanges({owner:lismSession, immediate: !!lismSession, definition, sockets: mods.sockets, zeroshift: openZeroShift, layers: edit.layers, behaviors: edit.behaviors,
     keymapUnsaved: edit.unsaved, applyMany: edit.applyMany, saveKeymap: edit.save, onSaved: mods.refresh});
-  // Picked modules are not on the keymap until saved (their keys change then), so they are saved or put back
-  // before another page is opened: the keymap and the other pages always show what the keyboard has.
-  leaveGuard.current = pageNow.current === 'module' && moduleChanges.pending.length > 0 ? async () => {
+  // Generic replaceable modules remap keys. LisM input toggles keep their mappings,
+  // so keep their drafts across pages and use the same checked top-level Save.
+  leaveGuard.current = !lismSession && pageNow.current === 'module' && moduleChanges.pending.length > 0 ? async () => {
     const what = await ask.choose({
       title: t('モジュールの変更を保存しますか？'),
       body: <>{t('保存すると、キーマップもモジュールに合わせます。')}<br />{t('保存しないと、選ぶ前のモジュールに戻ります。')}</>,
       options: [{value: 'stay', label: t('このページに残る')}, {value: 'discard', label: t('保存しない'), tone: 'danger'}, {value: 'save', label: t('保存する'), tone: 'primary'}],
     });
     if (what === 'discard') { moduleChanges.revert(); return true; }
-    if (what === 'save') { const why = await moduleChanges.save(); if (why) { setError(t`モジュールを保存できませんでした：${why}`); return false; } return true; }
+    if (what === 'save') {
+      try {const why=await moduleChanges.save();if(why)throw Error(why);return true;
+      }catch(e){setError((e as Error).message);return false;}
+    }
     return false;
   } : null;
   const live = connected && (status?.state === 'ready' || status?.state === 'locked');
@@ -226,6 +279,8 @@ export function App() {
     };
   }, [live]);
   const runtime = useRuntime(settingsOf, generation);
+  // Drafts and undo entries belong to a single receiver/demo session.
+  useEffect(() => { runtime.confirmSaved(); }, [lismSession]); // eslint-disable-line react-hooks/exhaustive-deps
   const clientOf = useCallback((kind: Parameters<NonNullable<typeof settingsOf>>[0]) => settingsOf?.(kind) ?? null, [settingsOf]);
   // US/JIS (zmk-feature-endpoint-layout-shift): one client while connected and unlocked, for the header and the pages.
   // A firmware that converts US -> JIS itself (the keymap stays US): the keys are drawn with US characters.
@@ -258,11 +313,19 @@ export function App() {
     const c = runtime.clients.combo;
     if (!c || status?.state !== 'ready') return;
     let live = true;
-    runtime.cached('combo:all', async () => { const settings = await readComboSettings(c); return {settings, list: await readCombos(c, settings.maxCombo)}; })
-      .then(x => { if (live) setComboList(x.list); }).catch(() => { /* drawing only */ });
+    runtime.cached('combo:all', async () => { const settings = await readComboSettings(c); return {settings, list: await readCombos(c, settings.maxCombo, settings.perComboOnly)}; })
+      .then(x => { if (live) setComboList(x.list.filter(c => c.enabled)); }).catch(() => { /* drawing only */ });
     return () => { live = false; };
   }, [runtime.clients.combo, runtime.version, runtime.dirty, runtime.edits, status?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if(lismSession && status?.state==='ready'){
+      let current=true;
+      void lismSession.advanced().then(a=>{
+        const names=(start:number)=>new Map(a.slots.slice(start,start+4).flatMap((s,i)=>s.steps.length?[[i,s.name||(start?'多次轻点 ':'宏 ')+(i+1)] as const]:[]));
+        if(current)setEntryNames({rtd:names(4),rmacro:names(0)});
+      }).catch(()=>{if(current)setEntryNames({rtd:new Map(),rmacro:new Map()});});
+      return ()=>{current=false;};
+    }
     const {tapdance, macro} = runtime.clients;
     if (status?.state !== 'ready' || (!tapdance && !macro)) { setEntryNames({rtd: new Map(), rmacro: new Map()}); return; }
     let live = true;
@@ -272,7 +335,7 @@ export function App() {
       if (live) setEntryNames({rtd: new Map(tds), rmacro: new Map(mcs)});
     })().catch(() => { /* labels only */ });
     return () => { live = false; };
-  }, [runtime.clients, runtime.version, runtime.dirty, runtime.edits, status?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [lismSession, generation, runtime.clients, runtime.version, runtime.dirty, runtime.edits, status?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setNotices([]);
     const info = clientOf('deviceInfo'), fw = definition?.firmware;
@@ -287,6 +350,20 @@ export function App() {
   }, [clientOf, definition]);
   const pointerClient = useMemo(() => (live ? keyboard.current!.settings('pointer') : null), [live, generation]); // eslint-disable-line react-hooks/exhaustive-deps
   const moduleSettings = useModuleSettings(pointerClient, encoderClient);
+  const [gameBusy,setGameBusy]=useState(false);
+  const [lismWriteBusy, setLisMWriteBusy] = useState(false);
+  const lismPointer = live ? keyboard.current?.lismPointer() : undefined;
+  const lismSettingsProps = {
+    locked: status?.state === 'locked', refresh: generation, onBusyChange: setLisMWriteBusy,
+    onChanged: async () => { if (lismSession && lismController(studio()) !== lismSession) return; await keyboard.current?.reload(); runtime.invalidate(); runtime.reload(); },
+  };
+  const moduleAttempts=useRef(0);
+  useEffect(()=>{moduleAttempts.current=0;},[generation,page]);
+  useEffect(()=>{
+    if(page!=='module'||!mods.error||moduleChanges.pending.length||edit.busy||lismWriteBusy||status?.state!=='ready'||moduleAttempts.current>=3)return;
+    const id=setTimeout(()=>{moduleAttempts.current++;mods.refresh();},5000);
+    return ()=>clearTimeout(id);
+  },[page,generation,mods.error,moduleChanges.pending.length,edit.busy,lismWriteBusy,status?.state]);
   const [ballVersion, setBallVersion] = useState(0);
   // The keyboard has the trackpad settings (its IQS9151 module answers): the menu item and the pads on the
   // keymap only then (the demo has its own trackpad page).
@@ -306,7 +383,6 @@ export function App() {
   const entries = useMemo(() => ({macro: entryNames.rmacro, tapdance: entryNames.rtd}), [entryNames]);
   const outside = useMemo(() => new Set(definition?.outside ?? []), [definition]);
   /** The Studio session for an embedded settings UI (the trackpad's), or null in the demo / when not connected. */
-  const studio = useCallback(() => { try { return keyboard.current?.studio() ?? null; } catch { return null; } }, []);
   /** The name of the tap dance / macro a binding runs, or null for other bindings. */
   const entryName = useCallback((b: ZmkBinding) => { const kind = runtimeEntryKind(edit.behaviors.find(x => x.id === b.behaviorId)); const name = kind && entryNames[kind].get(b.param1); return kind && name ? {kind, name} : null; }, [entryNames, edit.behaviors]);
   const labelled = useMemo(() => snapshot && inNotation(snapshot, edit.layers, edit.behaviors, notation, drawer.rules, jisLabels, entryName), [snapshot, edit.layers, edit.behaviors, notation, drawer, jisLabels, osUsed, entryName]);
@@ -318,19 +394,25 @@ export function App() {
   }, [labelled, sockets]);
   const layerId = snapshot?.layers[layer]?.id ?? 0;
   const binding = selected !== null ? edit.bindingAt(layerId, selected) : undefined;
-  const canEdit = edit.ready && !!binding;
+  const readingDevice=!!lismSession && status?.state==='ready' && (loadingRest || edit.refreshing || (!edit.ready && !edit.error));
+  const snapshotBusy = saving || edit.refreshing || readingDevice;
+  const canEdit = !snapshotBusy && edit.ready && !!binding;
 
   const change = useCallback((b: ZmkBinding, next: boolean) => {
-    if (selected === null || !snapshot) return;
+    if (savingNow.current || snapshotBusy || selected === null || !snapshot) return;
     void edit.apply(layerId, selected, b);
     if (next && advance) setSelected(nextPosition(snapshot.keys, selected));
-  }, [selected, snapshot, layerId, advance, edit]);
+  }, [selected, snapshot, layerId, advance, edit, snapshotBusy]);
 
   // Typing on the PC keyboard assigns that key to the selected key (physical key, so US / JIS do not matter).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest('input, select, textarea') || !snapshot) return;
+      if (savingNow.current || snapshotBusy) {
+        if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') e.preventDefault();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); void (e.shiftKey ? history.redo() : history.undo()); return; }
       if (selected === null || !canEdit || !binding) return;
       if (e.key === 'Escape') { setSelected(null); return; }
@@ -348,27 +430,47 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [snapshot, selected, canEdit, binding, edit, change, hasLayoutShift]);
+  }, [snapshot, selected, canEdit, binding, edit, change, hasLayoutShift, snapshotBusy]);
 
   useEffect(() => { if (edit.ready) timing.log({phase: 'app', message: t('編集の準備完了')}); }, [edit.ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const connect = async (chosen: Entry, kind: Transport | 'mock') => {
+    if (opening.current || leaving.current || (kind !== 'mock' && phase !== 'idle')) return;
+    opening.current = kind !== 'mock';
+    setChecked(false); setPhase(kind==='mock'?'opening':'selecting');
+    lastUsbError.current='';
     setError(''); setLost(false); setEntry(chosen); entryRef.current = chosen; rejected.current = false; setTransport(kind); timing.start(kind); demoMode.current = kind === 'mock';
     try { await keyboard.current?.connect(kind, chosen); }
     catch (e) {
       const name = (e as Error).name;
-      if (name !== 'NotFoundError' && name !== 'AbortError') setError((e as Error).message);
+      // Browser picker cancellation is quiet. A failed handshake must remain visible.
+      if (!leaving.current && (window.LisMNative || (name !== 'NotFoundError' && name !== 'AbortError'))) {
+        setError((e as Error).message || String(e));
+      }
       // A failed or cancelled connection (timeout…) leaves no session: back to "not connecting" so the buttons work.
       await keyboard.current?.disconnect().catch(() => {});
-      setStatus(null);
-    }
+      setStatus(null); setPhase('idle');
+    } finally { opening.current = false; }
+  };
+  // Reuse the existing session. Reopening would send BEGIN and lock it again.
+  const checkUnlock = async () => {
+    const kb = keyboard.current;
+    if (!kb || checking.current || leaving.current || (phase !== 'locked' && phase !== 'failed')) return;
+    checking.current = true;
+    setChecked(false); setPhase('checking');
+    try { await kb.reload(); }
+    catch { /* The source reports locked, error or disconnected to the subscriber. */ }
+    finally { checking.current = false; }
   };
   /** キーボードなしで試す: the demo keyboard of this definition — everything works, nothing leaves the browser. */
   const demo = (chosen: Entry) => connect(chosen, 'mock');
   const leave = async () => {
     if ((edit.unsaved || runtime.dirty.length > 0 || padChanges.count > 0 || moduleChanges.pending.length > 0 || moduleSettings.unsaved) && !(await ask.confirm({title: t('切断しますか？'), body: t('保存していない変更があります。キーボードの電源を切ると元に戻ります。'), ok: t('切断する'), danger: true}))) return false;
     leaving.current = true;
-    try { await keyboard.current?.disconnect(); } finally { leaving.current = false; }
+    if (!snapshotRef.current) setPhase('closing');
+    try { await keyboard.current?.disconnect(); }
+    catch (e) { setError((e as Error).message); }
+    finally { leaving.current = false; setPhase('idle'); }
     wasLive.current = false; setSnapshot(null); setEntry(undefined); setStatus(null); setSelected(null); setModuleOpen(null);
     demoMode.current = false;
     routeKeyboard.current = null;
@@ -391,8 +493,11 @@ export function App() {
     setModuleOpen(m => (m === id ? null : id));
   }, [definition, setPage]);
 
-  wasLive.current = !!snapshot && !snapshot.demo;
-  if (!snapshot || !shown) return <><Start onConnect={connect} onDemo={demo} error={error} lost={lost} connecting={status?.state === 'connecting'} transport={transport} theme={appearance.look.theme} onTheme={theme => appearance.update({theme})} />{timing.panel}</>;
+  if (snapshot && !snapshot.demo) wasLive.current = true;
+  if (!snapshot || !shown) return <><Start onConnect={connect} onDemo={demo}
+    phase={phase} role={lismController(studio())?.state?.role} checked={checked} onCheck={checkUnlock} onClose={leave}
+    error={phase === 'failed' ? status?.message || t('接続できませんでした：') : error || (lost ? window.LisMNative && transport==='usb' ? (usbWaitMessage() ? '' : lastUsbError.current || 'USB 配置连接已结束，请重新连接') : t('キーボードとの接続が切れました。') : '')}
+    transport={transport} theme={appearance.look.theme} onTheme={theme => appearance.update({theme})} />{timing.panel}</>;
 
   const matched = definition;
   const openSocket = moduleOpen ? mods.sockets.find(s => s.slot.id === moduleOpen && s.type && s.type !== 'none') : undefined;
@@ -410,12 +515,17 @@ export function App() {
   const tapOf = (p: number) => shown.layers[layer]?.legends?.[p]?.tap ?? shown.layers[layer]?.labels[p] ?? '';
   const keyLabelOf = (b: ZmkBinding) => { const l = label(b); return l.length > 6 ? `${l.slice(0, 5)}…` : l; };
   const label = (b: ZmkBinding) => easy ? entryName(b)?.name ?? easyLabel(b, edit.behaviors, layerNo, keyName) : zmkCode(b, edit.behaviors, layerNo);
+  const gameMapped=(usage:number)=>edit.layers.find(l=>l.id===1)?.bindings.some(b=>{
+    const action=b && edit.behaviors.find(a=>a.id===b.behaviorId);
+    return !!action && (action.alias==='kp'||/^(?:kp|key[ _]?press)$/i.test(action.name)) && b.param1===usage && !b.param2;
+  })??false;
+  const obsolete = lismSession && edit.ready ? screenCleanup(edit.layers,edit.behaviors) : [];
   const editorProps = selected !== null && binding && place ? {
     // The key is marked on the drawing and the layer on the layer bar: the title is only the key (and a module's part).
     // A keyboard's own behavior has its full name here (the key shows a short one: 電池：ニッケル水素 / ニッケル水素).
     title: easy ? (customKeyLabel(binding, edit.behaviors) && friendlyLabel(binding, edit.behaviors)) || tapOf(selected) || t('このキー') : `${tapOf(selected) || '-'} ・ position ${selected}`,
     place: easy ? sockets?.roles.get(selected) ?? '' : '',
-    code: zmkCode(binding, edit.behaviors, layerNo), binding, behaviors: edit.behaviors, layers: edit.layers, notation, entries,
+    code: zmkCode(binding, edit.behaviors, layerNo), binding, behaviors: edit.behaviors, layers: edit.layers, layer: edit.layers[layer]?.id, notation, entries,
     onChange: change, onClose: () => setSelected(null),
     onOpenEntry: (kind: 'macro' | 'tapdance', n: number | null) => { setComboOpen({tab: kind, pick: n, layer}); setSelected(null); void setPage('combo'); },
   } : null;
@@ -437,7 +547,7 @@ export function App() {
   const pinned = page === 'keymap' && panelDock === 'bottom' && wide && tall;
   // The editor's own switch for where it opens; narrow screens always have it below the keyboard.
   const dockSwitch = {value: panelDock, options: wide ? undefined : ['bottom', 'dialog'] as typeof dock[], onPick: (d: typeof dock) => { setDock(d); store('panel', d); }};
-  const unsavedAny = edit.unsaved || runtime.dirty.length > 0 || padChanges.count > 0 || moduleChanges.pending.length > 0 || moduleSettings.unsaved, busyAny = saving || edit.busy || padChanges.busy || moduleChanges.busy || moduleSettings.busy;
+  const unsavedAny = edit.unsaved || runtime.dirty.length > 0 || padChanges.count > 0 || moduleChanges.pending.length > 0 || moduleSettings.unsaved, busyAny = readingDevice || gameBusy || saving || edit.refreshing || edit.busy || padChanges.busy || moduleChanges.busy || moduleSettings.busy || lismWriteBusy;
   // Out of the way while there is nothing to save: only while something is unsaved, saving, or just saved.
   // In the header on every page, always (enabled only while something is unsaved).
   const saveBar = connected;
@@ -454,18 +564,18 @@ export function App() {
         onMenu={() => setMenuOpen(true)} notices={[...notices, ...moduleChanges.failed.map(m => ({id: `module-${m.slot.id}`, title: t`${m.slot.half === 'left' ? t('左側') : t('右側')}のモジュールを起動できませんでした`,
           body: t`保存されている「${moduleName(definition, m.savedType)}」が応答しません。付けているモジュールと設定が違うかもしれません。`, link: {label: t('モジュールのページを開く'), onClick: () => void setPage('module')}}))]} onReconnect={transport === 'mock' ? undefined : () => void reconnect()} onLeave={() => void leave()} onHome={() => void leave()} 
         tools={<><LayoutShiftStatus client={layoutShift} host={hostLayout} onState={setShiftNow} locked={hasLayoutShift && !snapshot.demo && status?.state === 'locked'} os={osUsed} onConnection={() => void setPage('connection')} />
-          <HeaderTools zmk={notation === 'zmk'} onZmk={on => { const n = on ? 'zmk' : 'easy'; setNotation(n); store('notation', n); }}
+          <HeaderTools blocked={snapshotBusy} zmk={notation === 'zmk'} onZmk={on => { const n = on ? 'zmk' : 'easy'; setNotation(n); store('notation', n); }}
           os={appearance.look.os} onOs={os => appearance.update({os})} /></>}
         save={saveBar ? <SaveBar changes={edit.changes} layerChanges={[...edit.layerChanges, ...runtime.dirty.map(k => t`${{combo: t('コンボ'), macro: t('マクロ'), tapdance: t('タップダンス'), holdTap: t('長押しの判定時間'), statusLed: 'LED', connection: t('接続の設定'), power: t('省電力')}[k]}の変更`),
                 ...(padChanges.count > 0 ? [t`トラックパッドの設定（${padChanges.count} 項目）`] : []), ...moduleChanges.labels, ...moduleSettings.labels]}
-              unsaved={unsavedAny} fromKeyboard={edit.fromKeyboard} busy={busyAny} saving={saving} justSaved={justSaved && !unsavedAny}
+              unsaved={unsavedAny} fromKeyboard={edit.fromKeyboard} busy={busyAny} saving={saving} justSaved={justSaved && !unsavedAny && !busyAny && edit.ready}
               onSave={once(async () => { try {
                 // Studio Unlock that no key, combo or tap dance can reach after saving: the next connection could not be unlocked.
                 if (edit.unsaved || runtime.dirty.some(k => k === 'combo' || k === 'tapdance')) {
                   const extras: UnlockExtras = {};
                   try {
                     const {combo, tapdance} = runtime.clients;
-                    if (combo) extras.combos = (await runtime.cached('combo:all', async () => { const settings = await readComboSettings(combo); return {settings, list: await readCombos(combo, settings.maxCombo)}; })).list;
+                    if (combo) extras.combos = (await runtime.cached('combo:all', async () => { const settings = await readComboSettings(combo); return {settings, list: await readCombos(combo, settings.maxCombo, settings.perComboOnly)}; })).list.filter(c=>c.enabled);
                     if (tapdance) extras.tapDances = (await runtime.cached('tapdance:list', () => readTapDances(tapdance))).list.filter(x => !runtime.pending('tapdance', `delete:${x.index}`));
                   } catch { /* checked with the keymap alone */ }
                   const reach = unlockReach(edit.layers, edit.behaviors, extras);
@@ -474,26 +584,39 @@ export function App() {
                       : reach.layer ? t`この変更を保存すると、Studio のロック解除のキーがある「${reach.layer}」へ移動できなくなります。` : t('この変更を保存すると、Studio のロック解除のキーを押せなくなります。')}
                       {'\n'}{t('次につないだとき、ロックを解除できず、設定を変えられなくなります。')}{'\n'}{t('元に戻すには、設定を消す FW を書き込む必要があります。')}</>}))) return;
                 }
-                // Modules first: their key changes and the keymap are saved with them.
-                if (moduleChanges.pending.length) { const why = await moduleChanges.save(); if (why) { setError(t`モジュールを保存できませんでした：${why}`); return; } }
-                if (edit.unsaved) await edit.save(); await runtime.save();
-                if (padChanges.count > 0) { const why = await pad.current?.save(); if (why) { setError(t`トラックパッドの設定を保存できませんでした：${why}`); return; } }
-                if (moduleSettings.unsaved) { const why = await moduleSettings.save(); if (why) { setError(t`モジュールの設定を保存できませんでした：${why}`); return; } }
+                const lism=lismController(studio());
+                const saveParts = async () => {
+                // The LisM adapter stages these live changes, then commits once.
+                if (moduleChanges.pending.length) { const why = await moduleChanges.save(!lism); if (why) throw Error(t`モジュールを保存できませんでした：${why}`); }
+                if (edit.unsaved && !(await edit.save(!lism))) throw Error('键位未能保存，请重新读取设备');
+                await runtime.save(!lism);
+                if (padChanges.count > 0) { const why = await pad.current?.save(); if (why) throw Error(t`トラックパッドの設定を保存できませんでした：${why}`); }
+                if (moduleSettings.unsaved) { const why = await moduleSettings.save(); if (why) throw Error(t`モジュールの設定を保存できませんでした：${why}`); }
+                };
+                if(lism) {await lism.saveAll(saveParts);moduleChanges.confirmSaved();edit.confirmSaved();runtime.confirmSaved();await keyboard.current?.reload();} else await saveParts();
                 setJustSaved(true);
-              } catch (e) { setError((e as Error).message); } })}
-              onDiscard={once(async () => { try { if (edit.unsaved) await edit.discard(); await runtime.discard(); if (padChanges.count > 0) pad.current?.revert(); moduleChanges.revert(); if (moduleSettings.unsaved) await moduleSettings.discard(); } catch (e) { setError((e as Error).message); } })}
+              } catch (e) { setJustSaved(false);setError((e as Error).message);if(lismController(studio())){await keyboard.current?.reload().catch(()=>{});runtime.reload();} } })}
+              onDiscard={once(async () => { try { const lism=lismController(studio());if(lism){await lism.discard();runtime.confirmSaved();moduleChanges.revert();await keyboard.current?.reload();return;} if (edit.unsaved) await edit.discard(); await runtime.discard(); if (padChanges.count > 0) pad.current?.revert(); moduleChanges.revert(); if (moduleSettings.unsaved) await moduleSettings.discard(); } catch (e) { setError((e as Error).message); } })}
               describe={c => { const p = keyPlace(snapshot.keys, c.position); return {
                 where: easy ? t`レイヤー ${layerNo(c.layerId)} ・ ${p.half} ${p.row} 段目 ${p.col} 番目` : `layer ${layerNo(c.layerId)} ・ position ${c.position}`,
                 before: label(c.before), after: label(c.after)}; }} /> : undefined} />
-      {edit.error && <p className="bg-panel px-6 py-2 text-sm text-accent-text">{edit.error}</p>}
-      {error && <p className="bg-panel px-6 py-2 text-sm text-accent-text">{error}</p>}
+      {lismSession && !lismSession.demo && <LisMReadProgress control={lismSession}/>}
+      {edit.error && <p role="alert" className="bg-panel px-6 py-2 text-sm text-accent-text">{edit.error}</p>}
+      {error && <p role="alert" className="bg-panel px-6 py-2 text-sm text-accent-text">{error}</p>}
 
       {/* Each page comes in softly when it is opened. */}
-      <div className="flex flex-1 items-stretch [&>main]:animate-page-in">
+      {readingDevice&&<div role="status" className="mx-auto w-full max-w-6xl border-b border-line px-5 py-2 text-sm text-muted">
+        正在读取 · {loadingRest?'键盘各层':'键位和动作'} · {mods.known?'模块已就绪':'正在确认模块'} · 完成后即可编辑
+      </div>}
+      <div inert={snapshotBusy} aria-busy={snapshotBusy} className="flex flex-1 items-stretch [&>main]:animate-page-in">
       <Nav page={page} onPage={p => { setPage(p); setSelected(null); setMenuOpen(false); setTrackpadSide(null); }} modules={!!definition?.slots.length} trackpad={trackpadThere} guide={definition?.links.guide} guideName={definition?.name} open={menuOpen} onClose={() => setMenuOpen(false)} />
       {page === 'backup' ? (
         <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-4 pt-5 pb-8 sm:px-8 sm:pt-7">
-          <BackupPage snapshot={shown} hidden={sockets?.hidden ?? noKeys} outside={outside} layer={layer} colors={appearance.colors} layout={jisLabels ? 'jis' : 'us'}
+          {lismSession && <LisMConfig key={transport} control={lismSession} backup
+            viewer={{look:appearance.look,colors:appearance.colors,ball:ballSize(definition,snapshot.deviceName??'','right')}}
+            restoreView={v=>{appearance.update(v.look);appearance.paint(v.colors);setBallSize(snapshot.deviceName??'','right',v.ball);setBallVersion(n=>n+1);}}
+            pending={unsavedAny} blocked={busyAny || !edit.ready || status?.state !== 'ready'} {...lismSettingsProps} />}
+          <BackupPage imagesOnly={!!lismSession} view={{tiles,decorations:sockets?.decorations}} snapshot={shown} hidden={sockets?.hidden ?? noKeys} outside={outside} layer={layer} colors={appearance.colors} layout={jisLabels ? 'jis' : 'us'}
             sources={backupSources} apply={backupApply} onAppearance={applyAppearance} />
         </main>
       ) : page === 'appearance' ? (
@@ -502,6 +625,12 @@ export function App() {
             colors={appearance.colors} onColors={appearance.paint} notation={notation} onNotation={n => { setNotation(n); store('notation', n); }}
             drawer={<DrawerSetting drawer={drawer} deviceName={snapshot.deviceName} onChange={() => setDrawerVersion(v => v + 1)} />}
             dock={dock} onDock={d => { setDock(d); store('panel', d); }} advance={advance} onAdvance={on => { setAdvance(on); store('advance', on ? 'on' : 'off'); }} />
+        </main>
+      ) : lismSession && (page === 'connection' || page === 'device' || page === 'led') ? (
+        <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-4 pt-5 pb-8 sm:px-8 sm:pt-7">
+          <LisMStatus {...lismSettingsProps} control={lismSession} page={page} transport={transport} pending={unsavedAny} onBackup={() => setPage('backup')} />
+          {page==='device' && <LisMAssistant control={lismSession} blocked={busyAny||unsavedAny||!edit.ready||status?.state!=='ready'}
+             onChanged={lismSettingsProps.onChanged} confirm={text=>ask.confirm({title:'应用这些临时改键？',ok:'应用',body:<div className="whitespace-pre-wrap">{text}</div>})}/>}
         </main>
       ) : page === 'connection' ? (
         <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-4 pt-5 pb-8 sm:px-8 sm:pt-7">
@@ -518,12 +647,13 @@ export function App() {
         </main>
       ) : page === 'timing' ? (
         <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-4 pt-5 pb-8 sm:px-8 sm:pt-7">
-          <TimingPage runtime={runtime} demo={!!snapshot.demo} locked={status?.state === 'locked'} />
+          <TimingPage game={lismSession && <GameHoldPanel control={lismSession} locked={status?.state==='locked'} blocked={busyAny || !edit.ready || status?.state!=='ready'} onBusy={setGameBusy} mapped={{F:gameMapped(0x70009),Z:gameMapped(0x7001d)}}/>}
+            onBusyChange={setLisMWriteBusy} onCombos={() => setPage('combo')} runtime={runtime} demo={!!snapshot.demo} locked={status?.state === 'locked'} />
         </main>
       ) : page === 'combo' ? (
         // Tall and wide enough: one window high, and only what is under the tabs scrolls (as on キーマップ).
         <main className={`flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-4 pt-5 sm:px-8 sm:pt-7 ${wide && tall ? 'h-[calc(100dvh-4rem)] overflow-hidden pb-0' : 'pb-8'}`}>
-          <ComboPage pinned={wide && tall} snapshot={shown} hidden={sockets?.hidden ?? noKeys} layers={edit.layers} behaviors={edit.behaviors} notation={notation}
+          <ComboPage advanced={lismSession?{...lismSettingsProps,control:lismSession}:undefined} lism={!!lismSession} onBusyChange={setLisMWriteBusy} pinned={wide && tall} snapshot={shown} hidden={sockets?.hidden ?? noKeys} layers={edit.layers} behaviors={edit.behaviors} notation={notation}
             runtime={runtime} demo={!!snapshot.demo} locked={status?.state === 'locked'} label={label} code={b => zmkCode(b, edit.behaviors, layerNo)} entries={entries} view={{tiles, colors: appearance.colors, outside, decorations: sockets?.decorations}}
             bindingAt={(l, p) => (edit.ready ? edit.bindingAt(l, p) : undefined)} applyKey={(l, p, b) => void edit.apply(l, p, b)} applyKeys={w => void edit.applyMany(w)} savedAt={(l, p) => edit.changes.find(c => c.layerId === l && c.position === p)?.before}
             open={comboOpen} onOpened={() => setComboOpen(null)} />
@@ -532,8 +662,10 @@ export function App() {
         null // below: kept open while other pages are shown
       ) : page === 'module' && definition ? (
         <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-6 px-4 pt-5 pb-8 sm:px-8 sm:pt-7">
+          {lismController(studio()) ? <LisMConfig control={lismController(studio())!} {...lismSettingsProps} />
+            : lismPointer && <section className="rounded-xl border border-line bg-panel p-5"><LisMPointerSettings control={lismPointer} {...lismSettingsProps}/></section>}
           <ModulePage definition={definition} device={snapshot.deviceName} sockets={[...mods.sockets].sort((a, b) => (a.slot.half === b.slot.half ? 0 : a.slot.half === 'left' ? -1 : 1))} known={mods.known} moduleError={mods.error}
-            locked={status?.state === 'locked'} mc={moduleChanges} onBallChange={() => setBallVersion(v => v + 1)} onOpenKeymap={() => setPage('keymap')} />
+            locked={status?.state === 'locked'} lismPointer={!!lismPointer} mc={moduleChanges} onBallChange={() => setBallVersion(v => v + 1)} onOpenKeymap={id => { setPage('keymap'); setSelected(null); setModuleOpen(id); }} />
         </main>
       ) : (
       <main className={`flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-4 pt-5 sm:px-8 sm:pt-7 ${pinned ? 'h-[calc(100dvh-4rem)] overflow-y-auto pb-0' : 'pb-8'}`}>
@@ -541,13 +673,16 @@ export function App() {
         {/* The title row is as tall as on コンボ・マクロ (PAGE_TITLE_ROW), so the keyboard sits at the same place. */}
         <div className={`${PAGE_TITLE_ROW} justify-between`}>
           <h1 className="text-[24px] leading-tight font-bold tracking-[-0.01em]">{t('キーマップ')}</h1>
-          <PresetMenu sources={backupSources} apply={backupApply} onAppearance={applyAppearance} onManage={() => setPage('backup')} onError={setError} />
+          {obsolete.length>0 && <button className="rounded-lg border border-line bg-panel px-3 py-2 text-sm disabled:opacity-50"
+            disabled={busyAny || status?.state!=='ready'} onClick={()=>void edit.applyMany(obsolete)}>
+            {lang==='en'?'Remove screen navigation · '+obsolete.length:'清除屏幕翻页 · '+obsolete.length+' 键'}</button>}
+          {!lismController(studio())&&<PresetMenu sources={backupSources} apply={backupApply} onAppearance={applyAppearance} onManage={() => setPage('backup')} onError={setError} />}
         </div>
         <section className="flex shrink-0 flex-col gap-5 surface rounded-lg border border-line bg-panel px-4 py-5 sm:px-7 sm:py-6">
           <div className="flex min-h-[34px] flex-wrap items-center gap-3">
             <LayerBar layers={snapshot.layers} current={layer} onSelect={i => { setLayer(i); setSelected(null); }} loading={loadingRest}
               edit={edit.ready && status?.state === 'ready' ? {
-                canAdd: edit.layers.length < edit.limits.maxLayers, maxName: edit.limits.maxLayerNameLength, busy: edit.busy,
+                fixedOrder: definition?.fixedLayers, canAdd: !definition?.fixedLayers && edit.layers.length < edit.limits.maxLayers, maxName: edit.limits.maxLayerNameLength, busy: edit.busy,
                 uses: id => edit.layers.reduce((n, l) => n + l.bindings.filter(b => ['mo', 'tog', 'to', 'sl', 'lt'].includes(edit.behaviors.find(x => x.id === b.behaviorId)?.alias ?? '') && b.param1 === id).length, 0),
                 onAdd: () => { void edit.addLayer().then(() => setLayer(edit.layers.length)); }, onRename: (id, name) => void edit.renameLayer(id, name),
                 onMove: (from, to) => void edit.moveLayer(from, to), onRemove: i => void edit.removeLayer(i),
@@ -569,9 +704,9 @@ export function App() {
           {/* Legend and the trial input, on one line. */}
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-2.5 text-help text-muted">
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span><span className="font-medium" style={{color: 'var(--hold-text)'}}>{t`${holdColors.find(([c]) => c === appearance.look.hold)?.[1] ?? t('青')}字`}</span>{easy ? t('：長押ししたとき') : t('：hold')}</span>
-              {<span className="flex items-center gap-1.5"><span className="rounded border-2 border-[#5B4BB7] px-1 text-[11px] font-bold text-[#5B4BB7]">(</span>{t('コンボ')}</span>}
-              {(['macro', 'tapdance'] as const).map(k => <span key={k} className="flex items-center gap-1.5"><span className="font-bold" style={{color: KIND_COLOR}}>{KIND_MARK[k]}</span>{k === 'macro' ? t('マクロ') : t('タップダンス')}</span>)}
+              <span><span className="font-medium" style={{color: 'var(--hold-text)'}}>{(n => n ? t`${n}字` : t('この色の字'))(legendName(legendOf(appearance.look, 'hold')))}</span>{easy ? t('：長押ししたとき') : t('：hold')}</span>
+              {<span className="flex items-center gap-1.5"><span className="rounded border-2 border-[var(--combo-text)] px-1 text-[11px] font-bold text-[var(--combo-text)]">(</span>{t('コンボ')}</span>}
+              {(['macro', 'tapdance'] as const).map(k => <span key={k} className="flex items-center gap-1.5"><span className="font-bold" style={{color: KIND_COLOR[k]}}>{KIND_MARK[k]}</span>{k === 'macro' ? t('マクロ') : t('タップダンス')}</span>)}
               {outside.size > 0 && <span className="flex items-center gap-1.5"><span className="inline-block h-[14px] w-[7px] rounded-sm border-2" style={{borderColor: OUTSIDE_COLOR}} />{t('側面のタッチ')}</span>}
             </span>
             <input aria-label={t('試し打ち')} placeholder={t('試し打ち：ここに打って確かめる')} className="w-60 rounded-md border border-line bg-ground px-3 py-1.5 text-[13px] text-text" />
@@ -587,6 +722,7 @@ export function App() {
                 locked={status?.state === 'locked'} demo={!!snapshot.demo}
                 bindingAt={p => (edit.ready ? edit.bindingAt(layerId, p) : undefined)} applyKey={(p, b) => void edit.apply(layerId, p, b)} codeOf={b => zmkCode(b, edit.behaviors, layerNo)}
                 encoder={encoderClient} pointer={pointerClient} ms={moduleSettings} onClose={() => setModuleOpen(null)}
+                lismPointer={lismPointer ? {control: lismPointer, ...lismSettingsProps} : undefined}
                 ballSizes={ballModule(definition)?.ballSizes ?? []} ballMm={ballSize(definition, snapshot.deviceName ?? '', openSocket.slot.half)}
                 onBallSize={mm => { setBallSize(snapshot.deviceName ?? '', openSocket.slot.half, mm); setBallVersion(v => v + 1); }} />
             </section>
@@ -648,9 +784,12 @@ function useMedia(query = '(min-width: 1024px)') {
 
 
 /** Left menu of the screen design. Items not built yet are shown but cannot be opened. */
-const menu: {id: Page | string; icon: string; label: string}[] = [
+const menu: {id: Page | string; icon: ReactNode; label: string}[] = [
   {id: 'keymap', icon: '⌨', label: t('キーマップ')}, {id: 'combo', icon: '⧉', label: t('コンボ・マクロ')}, {id: 'timing', icon: '⏱', label: t('判定時間')},
-  {id: 'module', icon: '◎', label: t('モジュール')}, {id: 'trackpad', icon: '▭', label: t('トラックパッド')}, {id: 'connection', icon: '⇄', label: t('接続')}, {id: 'device', icon: '⏻', label: t('本体')}, {id: 'led', icon: '◐', label: 'LED'},
+  {id: 'module', icon: '◎', label: t('モジュール')}, {id: 'trackpad', icon: '▭', label: t('トラックパッド')}, {id: 'connection', icon: '⇄', label: t('接続')},
+  // Android fonts do not consistently contain U+23FB. Draw the device mark instead of a glyph.
+  {id: 'device', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="inline-block align-middle"><path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10" /></svg>, label: t('本体')},
+  {id: 'led', icon: '◐', label: 'LED'},
   {id: 'backup', icon: '⤓', label: t('バックアップ')},
   // Rarely changed: kept apart at the bottom of the menu.
   {id: 'appearance', icon: '⚙', label: t('設定')},
@@ -778,44 +917,47 @@ const lastKey = 'last-keyboard';
 const lastKeyboard = () => { try { return localStorage.getItem(lastKey); } catch { return null; } };
 
 /** 入り口 (screen design): one card per keyboard in src/keyboards/ with its connection buttons, then the demo and links. */
-function Start({onConnect, onDemo, error, lost, connecting, transport, theme, onTheme}: {
-  onConnect: (entry: Entry, kind: Transport | 'mock') => void; onDemo: (entry: Entry) => void; error: string; lost: boolean; connecting: boolean;
+function Start({onConnect, onDemo, error, phase, role, checked, onCheck, onClose, transport, theme, onTheme}: {
+  onConnect: (entry: Entry, kind: Transport | 'mock') => void; onDemo: (entry: Entry) => void; error: string; phase: StartPhase; role?: number; checked: boolean; onCheck: () => void; onClose: () => void;
   /** How the last connection was tried (for the USB hint under an error). */
   transport: Transport | 'mock' | null;
   theme: Appearance['theme']; onTheme: (theme: Appearance['theme']) => void;
 }) {
+  const connecting = phase !== 'idle';
   const last = lastKeyboard();
   const unsupported = !support.usb && !support.ble;
   const button = (primary: boolean) => `min-w-[140px] flex-1 whitespace-nowrap rounded-md px-3 py-3 text-sm font-medium disabled:opacity-40 ${primary ? 'bg-text text-ground' : 'border border-text bg-panel'}`;
   return (
     <div className="flex min-h-full flex-col">
-      <header className="flex h-16 items-center border-b border-line bg-panel px-8">
+      <header className="flex min-h-16 flex-wrap items-center gap-y-2 border-b border-line bg-panel px-4 py-2 sm:px-8">
         <span className="flex items-center gap-3">
-          {/* The same picture as the browser tab's icon (public/favicon.svg), so a fork changes both at once. */}
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={28} height={28} className="size-7" />
+          {/* The same picture as the browser tab's icon (public/lism-r11.png), so a fork changes both at once. */}
+          <img src={`${import.meta.env.BASE_URL}lism-r11.png`} alt="" width={28} height={28} className="size-7" />
           <span className="text-[17px] font-bold">{app.name}</span>
         </span>
         <span className="ml-auto flex items-center gap-2">
           <HelpButton />
           <ThemeButton theme={theme} onTheme={onTheme} />
-          <LangSwitch />
+          <fieldset disabled={connecting}><LangSwitch /></fieldset>
         </span>
       </header>
-      <main className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-10 px-8 pt-[72px] pb-14">
+      <main className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-7 px-4 pt-9 pb-12 sm:gap-10 sm:px-8 sm:pt-14">
         {/* What the app is (app.config.json: catch, lead), then the keyboards to pick from. */}
         <div className="flex flex-col gap-3">
           <h1 className="text-[32px] leading-tight font-bold">{t(app.catch ?? '')}</h1>
           {app.lead && <p className="text-[15px] leading-relaxed text-muted">{t(app.lead)}</p>}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1"><ReleaseInfo /><ReceiverPreview />
+          {!window.LisMNative && <a className="w-fit text-sm font-medium underline underline-offset-4" href={import.meta.env.BASE_URL+'update/index.html'}>通过 USB 更新固件 →</a>}</div>
         </div>
         {unsupported && <p className="rounded border border-line bg-panel p-3 text-sm">{t('このブラウザはキーボードとの接続（Web Serial・Web Bluetooth）に対応していません。Chrome か Edge で開いてください。')}</p>}
         <div className="flex flex-col gap-5">
         <h2 className="text-[17px] font-bold">{t('キーボードを選ぶ')}</h2>
-        <div className="grid items-start gap-6 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
+        <div className="grid items-start gap-6 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
           {definitions.map(d => (
             <section key={d.id} className="flex flex-col gap-5 surface rounded-lg border border-line bg-panel p-7">
               <div className="flex h-[120px] items-center justify-center rounded-md bg-ground" aria-hidden="true">
                 {/* The keyboard's own picture if it has one, else the drawing from its layout. */}
-                {d.imageUrl ? <img src={d.imageUrl} alt="" className="max-h-[88px] max-w-full" /> : <KeyboardPicture definition={d} />}
+                {d.id==='lism'?<LisMPicture />:d.imageUrl ? <img src={d.imageUrl} alt="" className="max-h-[88px] max-w-full" /> : <KeyboardPicture definition={d} />}
               </div>
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-2.5">
@@ -825,10 +967,19 @@ function Start({onConnect, onDemo, error, lost, connecting, transport, theme, on
                 {d.card?.catch && <p className="text-sm font-medium">{t(d.card.catch)}</p>}
                 <p className="text-help text-muted">{t(d.card?.note ?? '')}</p>
               </div>
-              <div className="flex flex-wrap gap-2.5">
-                <button disabled={!support.ble || connecting} onClick={() => onConnect(d, 'ble')} className={button(true)}>{t('BLE でつなぐ')}</button>
-                <button disabled={!support.usb || connecting} onClick={() => onConnect(d, 'usb')} className={button(false)}>{t('USB でつなぐ')}</button>
-              </div>
+              {!connecting && <div className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap gap-2.5">
+                  <button disabled={!support.ble} onClick={() => onConnect(d, 'ble')} className={button(true)}>{t('BLE でつなぐ')}</button>
+                  <button disabled={!support.usb} onClick={() => onConnect(d, 'usb')} className={button(false)}>{t('USB でつなぐ')}</button>
+                </div>
+                <p className="text-help leading-relaxed text-muted">{window.LisMNative
+                  ? (lang==='en'?'USB · Allow access to your Home or Work receiver running R16 or later. No keyboard shortcut needed. For BLE, select your phone profile and unlock when prompted.':'USB 直连 Home 或 Work，允许系统访问即可进入。免按键需要 R16 或更新版本的接收器。蓝牙连接请先切到手机槽位，再按提示解锁。')
+                  : lang === 'en'
+                  ? 'Select your device first. Unlock on the keyboard when prompted. For BLE, use the profile connected to this device.'
+                  : '先连接，再按提示解锁。使用 BLE 时，请先切到当前手机或电脑对应的蓝牙配置。'}</p>
+              </div>}
+              <StudioConnection device={d} phase={phase} transport={transport} role={role} error={error}
+                checked={checked} onCheck={onCheck} onClose={onClose} />
               <div className="-mx-3 flex flex-col gap-1 border-t border-line pt-3">
                 {/* Each keyboard's own demo (its keymap and modules), without a keyboard. */}
                 <button disabled={connecting} onClick={() => onDemo(d)}
@@ -839,7 +990,7 @@ function Start({onConnect, onDemo, error, lost, connecting, transport, theme, on
                   </span>
                   <span aria-hidden="true" className="text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-text">→</span>
                 </button>
-              {d.unlock && d.layout && (
+              {!connecting && d.unlock && d.layout && (
                 <details className="group/unlock px-3 text-[13px]">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-2 text-muted hover:text-text [&::-webkit-details-marker]:hidden">
                     {t('BLE でつなぐ前に、キーボードでロックを解除します')}
@@ -847,7 +998,7 @@ function Start({onConnect, onDemo, error, lost, connecting, transport, theme, on
                   </summary>
                   <div className="flex flex-col gap-2 pt-2.5">
                     <span className="leading-[1.8]">{d.unlock.hold.length ? <>{t('黒い枠のキーを押したまま、')}<br />{t('赤いキーを 1 回押してから、「BLE でつなぐ」を押してください。')}</> : t('赤いキーを 1 回押してから、「BLE でつなぐ」を押してください。')}</span>
-                    <UnlockMap keys={d.layout} hold={d.unlock.hold} press={d.unlock.press} />
+                    <UnlockMap keys={d.layout.filter(k => k.position < (d.bodyKeyCount ?? 42))} hold={d.unlock.hold} press={d.unlock.press} />
                     <span className="text-help leading-relaxed text-muted">{t('ロックを解除しないと、接続の一覧にキーボードが出ません。USB では解除しなくてもつながります。')}</span>
                   </div>
                 </details>
@@ -857,21 +1008,11 @@ function Start({onConnect, onDemo, error, lost, connecting, transport, theme, on
           ))}
         </div>
         </div>
-        {connecting && <p className="text-sm text-muted">{t('接続しています…')}</p>}
-        {(error || lost) && (
-          <div className="flex flex-col gap-1">
-            <p className="text-sm text-accent-text">{error ? <>{t('接続できませんでした：')}{error}</> : t('キーボードとの接続が切れました。')}</p>
-            {/* ZMK over USB can show two serial ports with the same name; only one answers Studio (the other times out). */}
-            {error && transport === 'usb' && <p className="text-help leading-relaxed text-muted">{t('USB では、同じ名前のポートが 2 つ出ることがあります。つながらないときは、もう 1 つのほうを選んでください。')}</p>}
-            {/* Another app on the keyboard (Chirakey…) is the usual cause: over USB the port is taken, over BLE the answers mix. */}
-            <p className="text-help leading-relaxed text-muted">{t('Chirakey など、ほかのアプリがキーボードとつながっていると、つなげなかったり途中で切れたりすることがあります。')}<br />{t('ほかのアプリを切断してから、もう一度つないでください。Chirakey の場合は、「設定」の「Chirakey との連携」をオンにすると、自動で受け渡せます。')}</p>
-          </div>
-        )}
         <footer className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-6">
           <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px]">
             {app.links.map(l => <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">{t(l.label)}<ExternalIcon className="text-muted" /></a>)}
           </nav>
-          <span className="flex items-center gap-4 text-help text-muted">
+          <span className="flex flex-wrap items-center gap-4 text-help text-muted">
             {t('Chrome・Edge で動作します')}
             {/* The third-party software in this site (made at build time); kept quiet. */}
             <a href={`${import.meta.env.BASE_URL}licenses.txt`} target="_blank" rel="noreferrer" className="hover:text-text hover:underline">Open source licenses</a>
@@ -902,12 +1043,12 @@ function ThemeButton({theme, onTheme}: {theme: Appearance['theme']; onTheme: (th
   );
 }
 
-/** 日本語 / English. Switching reloads the page so every label follows. */
+/** Chinese / English. Switching reloads the page so every label follows. */
 function LangSwitch({className = ''}: {className?: string}) {
   return (
     <div aria-label={t('言語')} className={`flex overflow-hidden rounded-md border border-line text-xs ${className}`}>
-      {(['ja', 'en'] as const).map(l => (
-        <button key={l} onClick={() => l !== lang && setLang(l)} className={`px-3 py-[7px] ${l === lang ? 'bg-text text-ground' : 'bg-panel'}`}>{l === 'ja' ? '日本語' : 'English'}</button>
+      {(['zh-CN', 'en'] as const).map(l => (
+        <button key={l} onClick={() => l !== lang && setLang(l)} className={`px-3 py-[7px] ${l === lang ? 'bg-text text-ground' : 'bg-panel'}`}>{l === 'zh-CN' ? '中文' : 'English'}</button>
       ))}
     </div>
   );

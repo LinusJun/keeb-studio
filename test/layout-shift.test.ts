@@ -15,10 +15,10 @@ test('masks follow the order of the firmware maps', () => {
 });
 
 test('the Ctrl swap names the keys as on the host', () => {
-  assert.equal(swapLabel(3), 'Cmd と Ctrl を入れ替え');   // macOS
-  assert.equal(swapLabel(2), 'Ctrl と Win を入れ替え');   // Windows
-  assert.equal(swapLabel(4), 'Ctrl と Super を入れ替え'); // Linux
-  assert.equal(swapLabel(undefined), 'Ctrl の入れ替え');
+  assert.equal(swapLabel(3), '互换 Cmd 与 Ctrl');   // macOS
+  assert.equal(swapLabel(2), '互换 Ctrl 与 Win');   // Windows
+  assert.equal(swapLabel(4), '互换 Ctrl 与 Super'); // Linux
+  assert.equal(swapLabel(undefined), 'Ctrl 互换');
   assert.deepEqual(swapPairs(2), [['Ctrl', 'Win'], ['Win', 'Ctrl']]);
 });
 

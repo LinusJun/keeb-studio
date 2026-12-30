@@ -27,7 +27,7 @@ test('a backup taken and restored on another keyboard gives the same combos, key
   to.layers[0].bindings[0] = {behaviorId: 1, param1: 0x70010, param2: 0};
   await to.combo!.call({deleteCombo: {index: 1, persist: false}});
   const {lines} = preview(backup, to);
-  assert.match(lines[0], /1 か所/);
+  assert.match(lines[0], /1 个按键/);
   const writes: unknown[] = [], marked: string[] = [];
   await restore(backup, to, {applyMany: async w => { writes.push(...w); return true; }, renameLayer: async () => {}, mark: k => marked.push(k)});
   assert.deepEqual(writes, [{layerId: 0, position: 0, binding: {behaviorId: 1, param1: 0x70004, param2: 0}}]);
@@ -38,7 +38,7 @@ test('a backup taken and restored on another keyboard gives the same combos, key
 });
 
 test('files that are not backups are refused', () => {
-  assert.throws(() => parse('{"a":1}'), /バックアップのファイルではありません/);
+  assert.throws(() => parse('{"a":1}'), /不是 Keeb Studio 备份文件/);
   assert.throws(() => parse('not json'), /JSON/);
 });
 

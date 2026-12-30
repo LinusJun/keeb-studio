@@ -1,4 +1,5 @@
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type ComponentProps, type ReactNode} from 'react';
+import {downloadFile} from '../lib/android-transport';
 import type {Snapshot} from '@4mplelab/keebline';
 import {collect, parse, preview, restore, type Apply, type Backup, type Part, type Sources} from '../lib/backup';
 import {exportKeyboardHub, fromKeyboardHub, isKeyboardHub, notCarried} from '../lib/keyboard-hub';
@@ -11,6 +12,7 @@ import {readPresets, writePresets, type Preset} from '../lib/presets';
 import {Checkbox} from './ui/checkbox';
 
 interface Props {
+  imagesOnly?: boolean; view?: Pick<ComponentProps<typeof KeymapView>, 'tiles' | 'decorations'>;
   sources: Sources | null; apply: Apply; snapshot: Snapshot; hidden: Set<number>; outside?: Set<number>; layer: number;
   colors?: {case?: string; caps?: string}; onAppearance: (a: unknown) => void;
   /** The key labels' layout (外見), written into KeyboardHub files. */
@@ -34,7 +36,7 @@ export function BackupPage(p: Props) {
   const blocked = !p.sources ? (p.snapshot.demo ? t('デモでは使えません。') : t('変えるには、キーボード側で Studio のロックを解除してください。')) : null;
 
   const run = async (label: string, f: () => Promise<void>) => { setBusy(label); setMessage(''); setFailed(false); try { await f(); } catch (e) { setMessage((e as Error).message); setFailed(true); } finally { setBusy(''); } };
-  const download = (name: string, blob: Blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  const download = downloadFile;
   // The local date (toISOString is UTC: before 9:00 in Japan it would say yesterday).
   const now = new Date(), stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`, fileName = `${device}-${stamp}.json`;
 
@@ -42,12 +44,12 @@ export function BackupPage(p: Props) {
   const save = () => run(t('保存中…'), async () => {
     if (format === 'hub') {
       const doc = await exportKeyboardHub(p.sources!, `${device} ${stamp}`, p.layout ?? 'us');
-      download(hubName, new Blob([JSON.stringify(doc, null, 2)], {type: 'application/json'}));
+      await download(hubName, new Blob([JSON.stringify(doc, null, 2)], {type: 'application/json'}));
       setMessage(t`${hubName} を保存しました。`);
       return;
     }
     const b = await collect(p.sources!, parts);
-    download(fileName, new Blob([JSON.stringify(b, null, 1)], {type: 'application/json'}));
+    await download(fileName, new Blob([JSON.stringify(b, null, 1)], {type: 'application/json'}));
     setMessage(t`${fileName} を保存しました。`);
   });
   const open = (file: File) => run(t('読み込み中…'), async () => {
@@ -92,19 +94,20 @@ export function BackupPage(p: Props) {
     const svgs = [...(drawings.current?.querySelectorAll('svg[data-layer]') ?? [])] as SVGSVGElement[];
     const chosen = scope === 'all' ? svgs : svgs.filter(s => Number(s.dataset.layer) === p.layer);
     const {svg, width, height} = compose(chosen, p.snapshot);
-    if (kind === 'svg') { download(`${device}-keymap.svg`, new Blob([svg], {type: 'image/svg+xml'})); return; }
+    if (kind === 'svg') { await download(`${device}-keymap.svg`, new Blob([svg], {type: 'image/svg+xml'})); return; }
     const img = new Image(), url = URL.createObjectURL(new Blob([svg], {type: 'image/svg+xml'}));
     await new Promise((ok, ng) => { img.onload = ok; img.onerror = () => ng(Error(t('画像を作れませんでした'))); img.src = url; });
     const canvas = document.createElement('canvas'); canvas.width = width * 2; canvas.height = height * 2;
     const ctx = canvas.getContext('2d')!; ctx.scale(2, 2); ctx.drawImage(img, 0, 0, width, height); URL.revokeObjectURL(url);
     const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'));
-    if (blob) download(`${device}-keymap.png`, blob);
+    if (blob) await download(`${device}-keymap.png`, blob);
   });
 
   const toggle = (x: Part) => setParts(s => { const n = new Set(s); if (n.has(x)) n.delete(x); else n.add(x); return n; });
   return (
     <Page title={t('バックアップ')}>
       {(message || busy) && <p className={`text-sm ${busy ? 'text-muted' : failed ? 'text-accent-text' : 'text-text'}`}>{busy || message}</p>}
+      {!p.imagesOnly && <>
       {pending && (
         <section className="flex flex-col gap-3 rounded-lg border border-text bg-panel px-4 py-5 sm:px-7 sm:py-6">
           <h2 className="text-base font-bold">{t`${pending.from} から戻す前に確認してください`}</h2>
@@ -159,6 +162,7 @@ export function BackupPage(p: Props) {
           <Muted>{t('切り替える前に差分を見せます。切り替えたあとは、ほかの変更と同じく「キーボードに保存」で確定します。')}</Muted>
         </>}
       </Card>
+      </>}
       <Card title={t('キーマップを画像に書き出す')}>
         <div className="flex flex-wrap items-center gap-2.5 text-sm">
           <Seg value={scope} options={[['all', t('すべてのレイヤー')], ['one', t('表示中のレイヤー')]]} onPick={setScope} />
@@ -167,7 +171,7 @@ export function BackupPage(p: Props) {
         </div>
         <Muted>{t('表示は、キーマップの画面と同じ表記・keymap-drawer の設定を使います。')}</Muted>
         <div ref={drawings} aria-hidden="true" className="pointer-events-none fixed top-0 -left-[3000px] w-[1000px]">
-          {p.snapshot.layers.map((l, i) => <div key={l.id} className="h-[400px]"><KeymapView snapshot={p.snapshot} layer={i} hidden={p.hidden} colors={p.colors} outside={p.outside} /></div>)}
+          {p.snapshot.layers.map((l, i) => <div key={l.id} className="h-[400px]"><KeymapView {...p.view} snapshot={p.snapshot} layer={i} hidden={p.hidden} colors={p.colors} outside={p.outside} /></div>)}
         </div>
       </Card>
     </Page>

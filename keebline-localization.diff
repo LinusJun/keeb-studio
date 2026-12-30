@@ -1,0 +1,671 @@
+diff --git a/packages/zmk/browser-session.mjs b/packages/zmk/browser-session.mjs
+index eb00770..d0f95c1 100644
+--- a/packages/zmk/browser-session.mjs
++++ b/packages/zmk/browser-session.mjs
+@@ -1,11 +1,11 @@
+ import {createStudioSession} from './studio-session.mjs';
+ const SERVICE='00000000-0196-6107-c967-c5cfb1c2482a',CHAR='00000001-0196-6107-c967-c5cfb1c2482a';
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+-async function deadline(promise,ms=8000){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('通信がタイムアウトしました')),ms))]);}finally{clearTimeout(timer);}}
++async function deadline(promise,ms=8000){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('通信超时')),ms))]);}finally{clearTimeout(timer);}}
+ /** Web Serial/Bluetooth transport. The source interface itself has no browser dependency. */
+ export async function selectTarget(kind){
+  if(kind==='usb')return{kind,port:await navigator.serial.requestPort({})};
+- if(kind!=='ble')throw Error('接続方式が不正です');
++ if(kind!=='ble')throw Error('连接方式无效');
+  return{kind,device:await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]},{services:['battery_service']}],optionalServices:[SERVICE]})};
+ }
+ /** `diagnostics` receives each step (Bluetooth connect, services, Studio RPCs) with timings. */
+@@ -15,14 +15,14 @@ export async function openBrowserSession(target,{diagnostics}={}){
+  let transport;
+  try{
+  if(target.kind==='ble'){
+-   device=target.device;step('BLE に接続');await device.gatt.connect();step('BLE の接続が完了');
++   device=target.device;step('正在连接蓝牙');await device.gatt.connect();step('蓝牙已连接');
+    const service=await deadline(device.gatt.getPrimaryService(SERVICE));char=await deadline(service.getCharacteristic(CHAR));
+    let input;
+    const readable=new ReadableStream({start(controller){input=controller;}});
+    onValue=event=>{const v=event.target.value;if(v)input.enqueue(new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice());};
+    onLost=()=>{try{input.close();}catch{}};
+    device.addEventListener('gattserverdisconnected',onLost);char.addEventListener('characteristicvaluechanged',onValue);
+-   await deadline(char.startNotifications());step('Studio のサービスを準備完了');
++   await deadline(char.startNotifications());step('Studio 服务已就绪');
+    transport={label:device.name,readable,writable:new WritableStream({async write(bytes){
+      if(char.properties.writeWithoutResponse)return char.writeValueWithoutResponse(bytes);
+      for(let i=0;i<bytes.length;i+=20)await char.writeValueWithResponse(bytes.slice(i,i+20));
+diff --git a/packages/zmk/display-config.mjs b/packages/zmk/display-config.mjs
+index dfbba26..af52cac 100644
+--- a/packages/zmk/display-config.mjs
++++ b/packages/zmk/display-config.mjs
+@@ -2,39 +2,39 @@ import {parseDocument,stringify} from 'yaml';
+ import {displayDefinitions} from '../api/display.mjs';
+ // Accept the position-based subset of keymap-drawer's ComboSpec. No CSS or code execution.
+ export function parseDisplayYaml(source){
+- if(typeof source!=='string'||source.length>1_000_000)throw Error('表示用YAMLが大きすぎます');
++ if(typeof source!=='string'||source.length>1_000_000)throw Error('视图用YAMLが大きすぎます');
+  const doc=parseDocument(source,{uniqueKeys:true});if(doc.errors.length)throw Error(doc.errors[0].message);
+  const raw=doc.toJS({maxAliasCount:50})??{};if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('YAMLの先頭はマッピングにしてください');
+- const allowed=['layout','layers','draw_config','combos','behaviors','keys'];for(const k of Object.keys(raw))if(!allowed.includes(k))throw Error(`未対応の項目：${k}`);
++ const allowed=['layout','layers','draw_config','combos','behaviors','keys'];for(const k of Object.keys(raw))if(!allowed.includes(k))throw Error(`不支持の項目：${k}`);
+  const combos=raw.combos??[];if(!Array.isArray(combos))throw Error('combosは一覧にしてください');
+  const known=['positions','key_positions','p','key','k','layers','l','align','a','offset','o','dendron','d','slide','s','width','w','height','h','rotation','r','hidden'];
+  const warnings=[];
+  const converted=combos.map((c,i)=>{
+-  if(!c||typeof c!=='object')throw Error(`コンボ${i+1}の形式が不正です`);
+-  for(const k of Object.keys(c))if(!known.includes(k))throw Error(`コンボ${i+1}：未対応の項目 ${k}（キー番号指定を使ってください）`);
++  if(!c||typeof c!=='object')throw Error(`组合键${i+1}の形式が不正です`);
++  for(const k of Object.keys(c))if(!known.includes(k))throw Error(`组合键${i+1}：不支持の項目 ${k}（按键编号指定を使ってください）`);
+   const key=c.key??c.k,legend=typeof key==='string'?key:{tap:key?.tap??key?.t??'',hold:key?.hold??key?.h??'',shifted:key?.shifted??key?.s??'',...(key?.category?{category:key.category}:{})};
+   return{positions:c.positions??c.key_positions??c.p,key:legend,layers:c.layers??c.l,align:c.align??c.a,offset:c.offset??c.o,slide:c.slide??c.s,dendron:c.dendron??c.d,width:c.width??c.w,height:c.height??c.h,rotation:c.rotation??c.r,hidden:c.hidden};
+  });
+- if(raw.layout||raw.layers||raw.draw_config)warnings.push('layout・layers・draw_configは取り込みません。配列は接続したキーボードのものを使います。');
++ if(raw.layout||raw.layers||raw.draw_config)warnings.push('layout · layers · draw_configは取り込みません。布局は连接した键盘のものを使います。');
+  return{definitions:displayDefinitions({combos:converted,behaviors:raw.behaviors,keys:raw.keys}),warnings};
+ }
+ export function exportDisplayYaml(definitions){return stringify(displayDefinitions(definitions),{lineWidth:100});}
+-export const displayExample=`# 表示用の定義です。FWは変更しません。キー番号は0始まり。
++export const displayExample=`# 视图用の定義です。FWは変更しません。按键编号は0始まり。
+ combos:
+   - p: [0, 1]
+     k: Esc
+-    l: []                 # 空なら全レイヤー。番号はFWのレイヤーID、文字列は名前
++    l: []                 # 空なら全层。番号はFWの层ID、字符列は名称
+     a: top               # mid / top / bottom / left / right
+     o: 0.3               # キーサイズを基準にした間隔
+-# 接続先で確認した動作名（&td0等）または zmk:behavior:ID に一致
++# 连接で確認した行为名（&td0等）または zmk:behavior:ID に一致
+ behaviors:
+   '&td0':
+     kind: tap-dance
+     name: Tab / Esc
+     actions:
+-      - {tap: Tab}        # 自動で「1回」
+-      - {tap: Esc}        # 自動で「2回」
+-# 動作名が不明なら、キー位置・レイヤーを明示できます
++      - {tap: Tab}        # 自动で「1次」
++      - {tap: Esc}        # 自动で「2次」
++# 行为名が未知なら、キー位置 · 层を明示できます
+ keys:
+   - position: 5
+     layers: [Base]
+@@ -42,5 +42,5 @@ keys:
+     name: Esc / Grave
+     actions:
+       - {label: 通常, tap: Esc}
+-      - {label: Shift・GUI, tap: Grave}
++      - {label: Shift · GUI, tap: Grave}
+ `;
+diff --git a/packages/zmk/drawer-config.mjs b/packages/zmk/drawer-config.mjs
+index 95fb128..caa9246 100644
+--- a/packages/zmk/drawer-config.mjs
++++ b/packages/zmk/drawer-config.mjs
+@@ -5,16 +5,16 @@ import {numericDisplayKey} from './display-keys.mjs';
+ const mods={LC:1,LS:2,LA:4,LG:8,RC:16,RS:32,RA:64,RG:128};
+ function expressions(source){
+  const tokens=source.match(/0x[0-9a-f]+|\d+|[A-Z_][A-Z_0-9]*|[(),]/gi)||[];
+- if(tokens.join('')!==source.replace(/\s/g,''))throw Error('未対応の式です');let at=0;
++ if(tokens.join('')!==source.replace(/\s/g,''))throw Error('不支持の式です');let at=0;
+  function read(depth=0){if(depth>24)throw Error('式が深すぎます');const token=tokens[at++];if(!token)throw Error('値がありません');
+   if(tokens[at]==='('){at++;const args=[read(depth+1)];while(tokens[at]===','){at++;args.push(read(depth+1));}if(tokens[at++]!==')')throw Error('括弧が不正です');
+    if(Object.hasOwn(mods,token)&&args.length===1)return(args[0]|mods[token]<<24)>>>0;
+    if(token==='MOVE'&&args.length===2)return((args[0]&65535)<<16|args[1]&65535)>>>0;
+    if(token==='MOVE_X'&&args.length===1)return((args[0]&65535)<<16)>>>0;if(token==='MOVE_Y'&&args.length===1)return(args[0]&65535)>>>0;
+-   throw Error('未対応の関数です');
++   throw Error('不支持の関数です');
+   }
+   if(Object.hasOwn(codes,token))return codes[token];if(/^0x[0-9a-f]+$|^\d+$/i.test(token)){const n=Number(token);if(n<=0xffffffff)return n;}
+-  throw Error(`未対応のキーコード：${token}`);
++  throw Error(`不支持の键码：${token}`);
+  }
+  const values=[];while(at<tokens.length)values.push(read());return values;
+ }
+@@ -33,12 +33,12 @@ function labels(value){
+  if(typeof value==='string'||typeof value==='number')return{tap:String(value).slice(0,96)};
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('ラベルの形式が不正です');const out={};
+  for(const [role,short]of [['tap','t'],['hold','h'],['shifted','s']])if(Object.hasOwn(value,role)||Object.hasOwn(value,short))out[role]=String(value[role]??value[short]??'').slice(0,96);
+- if(!Object.keys(out).length)throw Error('表示文字がありません');return out;
++ if(!Object.keys(out).length)throw Error('视图字符がありません');return out;
+ }
+ const zmkAliases=new Set(['kp','mt','lt','mo','to','tog','sl','sk','df','bt','out','mkp','msc','mmv','rgb_ug','bl','ext_power','caps_word','key_repeat','none','trans','studio_unlock','bootloader','sys_reset','soft_off']);
+ const ownConstant=input=>{const m=input.trim().match(/^&([a-z_][a-z_0-9]*)\s+([A-Z][A-Z0-9_]*)(\s|$)/);return !!m&&!zmkAliases.has(m[1].toLowerCase());};
+ export function importDrawerConfig(source,{allowEmpty=false}={}){
+- if(source.length>1_000_000)throw Error('変換設定が大きすぎます');
++ if(source.length>1_000_000)throw Error('转换设置が大きすぎます');
+  const document=parseDocument(source,{uniqueKeys:false,stringKeys:true});if(document.errors.length)throw Error(document.errors[0].message);
+  const value=document.toJS({maxAliasCount:100}),config=value?.parse_config;
+  if(!config||typeof config!=='object')throw Error('parse_configがありません');
+@@ -46,7 +46,7 @@ export function importDrawerConfig(source,{allowEmpty=false}={}){
+  for(const [name,binding]of [['zmk_keycode_map',false],['raw_binding_map',true]]){
+   const map=config[name];if(map===undefined)continue;if(!map||typeof map!=='object'||Array.isArray(map))throw Error(`${name}の形式が不正です`);
+   for(const [input,output]of Object.entries(map)){
+-   if(entries.size>=1024)throw Error('変換ルールが多すぎます');
++   if(entries.size>=1024)throw Error('转换ルールが多すぎます');
+    try{const key=compileBinding(binding?input:`&kp ${input}`);entries.set(key,{key,input,...labels(output)});}catch(error){
+     // A keyboard's own behavior with its own constant names (&bat_type LISM_BAT_NIMH): for keymap-drawer, which reads the
+     // keymap's text; an app sees only numbers, so it is not counted as unreadable (write "&bat_type 1" for the app).
+@@ -54,7 +54,7 @@ export function importDrawerConfig(source,{allowEmpty=false}={}){
+     warnings.push(`${input}：${error.message}`);}
+   }
+  }
+- if(!entries.size&&!allowEmpty)throw Error('読み込める変換ルールがありません');return{rules:[...entries.values()],warnings};
++ if(!entries.size&&!allowEmpty)throw Error('読み込める转换ルールがありません');return{rules:[...entries.values()],warnings};
+ }
+ 
+ /** Synthetic display data for testing imported rules without connecting hardware. */
+@@ -83,9 +83,9 @@ export function parseRuleYaml(source){
+  const value=parseDocument(source,{uniqueKeys:true,stringKeys:true});if(value.errors.length)throw Error(value.errors[0].message);
+  const extra=value.toJS({maxAliasCount:100})?.keymap_viewer_rules;
+  if(extra!==undefined){
+-  if(!Array.isArray(extra))throw Error('keymap_viewer_rulesは配列で指定してください');
+-  for(const r of extra){if(!r||typeof r.key!=='string'||!/^zmk:[a-z0-9_:.-]+$/i.test(r.key)||r.key.length>96)throw Error('保存済みの動作IDが不正です');result.rules.push({key:r.key,input:String(r.input||r.key).slice(0,96),...labels(r)});}
++  if(!Array.isArray(extra))throw Error('keymap_viewer_rulesは布局で指定してください');
++  for(const r of extra){if(!r||typeof r.key!=='string'||!/^zmk:[a-z0-9_:.-]+$/i.test(r.key)||r.key.length>96)throw Error('已保存の行为IDが不正です');result.rules.push({key:r.key,input:String(r.input||r.key).slice(0,96),...labels(r)});}
+  }
+- if(result.rules.length>1024)throw Error('変換ルールが多すぎます');
++ if(result.rules.length>1024)throw Error('转换ルールが多すぎます');
+  return result.rules;
+ }
+diff --git a/packages/zmk/editor.mjs b/packages/zmk/editor.mjs
+index bba4ddd..d3a9c95 100644
+--- a/packages/zmk/editor.mjs
++++ b/packages/zmk/editor.mjs
+@@ -2,12 +2,12 @@ import {behaviorAlias} from './display-keys.mjs';
+ import {bindingLabel,bindingLegend} from './model.mjs';
+ /** Keymap changes over the standard ZMK Studio RPC. Changes stay on the keyboard until save(). */
+ const UNLOCK_REQUIRED=1;
+-const setErrors={1:'キー番号が不正です',2:'この動作は使えません',3:'パラメーターが不正です'};
+-const layerErrors={add:{1:'レイヤーを追加できませんでした',2:'これ以上レイヤーを追加できません'},remove:{1:'レイヤーを削除できませんでした',2:'レイヤーの番号が不正です'},move:{1:'レイヤーを移動できませんでした',2:'レイヤーが不正です',3:'移動先が不正です'},rename:{1:'名前を変更できませんでした',2:'レイヤーが不正です'}};
+-const saveErrors={1:'保存に失敗しました',2:'このキーボードは保存に対応していません',3:'保存領域が足りません'};
++const setErrors={1:'键位编号无效',2:'不支持此动作',3:'参数无效'};
++const layerErrors={add:{1:'无法新增层',2:'层数已达向上限'},remove:{1:'无法删除层',2:'层编号无效'},move:{1:'无法移动层',2:'层配置无效',3:'目标位置无效'},rename:{1:'无法修改名称',2:'层配置无效'}};
++const saveErrors={1:'保存失败',2:'此键盘不支持保存配置',3:'存储空间不足'};
+ async function call(session,request){
+  try{return await session.rpc(request);}
+- catch(error){if(error?.condition===UNLOCK_REQUIRED)throw Error('変更にはキーボード側で Studio の解除が必要です');throw error;}
++ catch(error){if(error?.condition===UNLOCK_REQUIRED)throw Error('修改修改前请在键盘向上解锁 Studio');throw error;}
+ }
+ const toBinding=b=>({behaviorId:b.behaviorId,param1:b.param1>>>0,param2:b.param2>>>0});
+ /**
+@@ -21,7 +21,7 @@ export function createZmkEditor(session,{raw=()=>null}={}){
+   const known=raw()?.behaviors;
+   if(known?.some(b=>b.metadata?.length))return behaviors=known.map(b=>({id:b.id,name:b.name,alias:behaviorAlias({name:b.name,alias:b.alias}),metadata:b.metadata.map(set=>({param1:set.param1||[],param2:set.param2||[]}))}));
+   const ids=(await call(session,{behaviors:{listAllBehaviors:true}})).behaviors?.listAllBehaviors?.behaviors||[];
+-  if(ids.length>256)throw Error('動作の数が上限を超えています');
++  if(ids.length>256)throw Error('动作数量超过向上限');
+   const list=[];
+   for(const id of ids){
+    const info=(await call(session,{behaviors:{getBehaviorDetails:{behaviorId:id}}})).behaviors?.getBehaviorDetails;
+@@ -39,7 +39,7 @@ export function createZmkEditor(session,{raw=()=>null}={}){
+    const read=raw();
+    if(read?.layers&&read!==writtenAt)return{layers:read.layers.map(l=>({id:l.id,name:l.name,bindings:l.bindings.map(toBinding)}))};
+    const map=(await call(session,{keymap:{getKeymap:true}})).keymap?.getKeymap;
+-   if(!map?.layers?.length)throw Error('キーマップを取得できません');
++   if(!map?.layers?.length)throw Error('无法读取键位');
+    return{layers:map.layers.map(l=>({id:l.id,name:l.name,bindings:l.bindings.map(toBinding)}))};
+   },
+   /** Display label and legend for a binding, in the same form as the snapshot. */
+@@ -47,7 +47,7 @@ export function createZmkEditor(session,{raw=()=>null}={}){
+   async setBinding(layerId,keyPosition,binding){
+    const r=(await call(session,{keymap:{setLayerBinding:{layerId,keyPosition,binding}}})).keymap?.setLayerBinding;
+    writtenAt=raw();
+-   if(r)throw Error(setErrors[r]||'変更できませんでした');
++   if(r)throw Error(setErrors[r]||'修改失败');
+   },
+   /** How many layers the firmware can hold (including the ones in use) and the longest name. */
+   async layerLimits(){
+@@ -69,7 +69,7 @@ export function createZmkEditor(session,{raw=()=>null}={}){
+   /** Puts a removed (not yet saved) layer back. */
+   async restoreLayer(layerId,atIndex){
+    const r=(await call(session,{keymap:{restoreLayer:{layerId,atIndex}}})).keymap?.restoreLayer;writtenAt=raw();
+-   if(!r?.ok)throw Error('レイヤーを戻せませんでした');
++   if(!r?.ok)throw Error('无法恢复层');
+    const l=r.ok;return{id:l.id,name:l.name,bindings:l.bindings.map(toBinding)};
+   },
+   /** Returns the layer order afterwards (ids). */
+@@ -83,7 +83,7 @@ export function createZmkEditor(session,{raw=()=>null}={}){
+    if(r)throw Error(layerErrors.rename[r]||layerErrors.rename[1]);
+   },
+   async hasUnsavedChanges(){return !!(await call(session,{keymap:{checkUnsavedChanges:true}})).keymap?.checkUnsavedChanges;},
+-  async save(){const r=(await call(session,{keymap:{saveChanges:true}})).keymap?.saveChanges;if(!r?.ok)throw Error(saveErrors[r?.err]||'保存に失敗しました');},
++  async save(){const r=(await call(session,{keymap:{saveChanges:true}})).keymap?.saveChanges;if(!r?.ok)throw Error(saveErrors[r?.err]||'保存失败');},
+   async discard(){writtenAt=raw();return !!(await call(session,{keymap:{discardChanges:true}})).keymap?.discardChanges;},
+  };
+ }
+diff --git a/packages/zmk/index.mjs b/packages/zmk/index.mjs
+index a5263f4..34add64 100644
+--- a/packages/zmk/index.mjs
++++ b/packages/zmk/index.mjs
+@@ -21,7 +21,7 @@ export function createZmkSource({open,autoRegisterInput=false,diagnostics=()=>{}
+  const status=(state,message,live=false)=>emit({type:'status',state,message,live,...(session?{firmware:'ZMK'}:{}),...(inputState?{input:inputState}:{}),canReload:state==='ready'||state==='locked'&&!!session?.find('cormoran__fast_keymap')});
+  const diagnostic=(phase,message,extra={})=>{try{diagnostics({phase,message,...extra});}catch{}};
+  const inputProgress=value=>{inputState=value;diagnostic('input',value.message||value.state,{state:value.state});if(lockState)reportLocked();else status('ready',undefined,streamLive);};
+- const reportLocked=()=>status('locked',snapshotReady?(streamLive?'押したキーとレイヤーを表示中':inputState?.message||`${cachedSnapshot?'保存済み':'取得した'}キーマップを表示中。操作の表示にはキーボード側でStudioを解除してください。`):'このFWではキーマップの初回取得にStudio解除が必要です',streamLive);
++ const reportLocked=()=>status('locked',snapshotReady?(streamLive?'正在显示按键与层状态':inputState?.message||`${cachedSnapshot?'已保存':'取得した'}显示键位图中。操作の视图には键盘側でStudioを解除してください。`):'此固件首下一首读取键位需要解锁 Studio',streamLive);
+  async function closeSession(){
+    revision++;loadRevision++;const active=session;session=null;lastRaw=null;editorCache=null;lockState=null;knownStopped=false;snapshotReady=false;cachedSnapshot=false;passive=false;streamLive=false;inputState=null;registrationSuppressed=false;
+    offLock?.();offClose?.();offLock=offClose=null;
+@@ -40,11 +40,11 @@ export function createZmkSource({open,autoRegisterInput=false,diagnostics=()=>{}
+      const cached=targetKey&&snapshots.get(targetKey);
+      if(cached&&!snapshotReady){emit({type:'snapshot',snapshot:validateSnapshot(cached)});snapshotReady=true;cachedSnapshot=true;}
+    }else{
+-     diagnostic('keymap','キーマップの取得を開始');
++     diagnostic('keymap','开始读取键位');
+      const began=Date.now();let read=null;
+-     const partial=value=>{if(session!==active||revision!==version||loadRevision!==load)return;diagnostic('keymap','最初のレイヤーを表示');emit({type:'snapshot',snapshot:toSnapshot(value),partial:true});};
++     const partial=value=>{if(session!==active||revision!==version||loadRevision!==load)return;diagnostic('keymap','显示首层');emit({type:'snapshot',snapshot:toSnapshot(value),partial:true});};
+      const raw=await readSnapshot({...active,check,cache,onRaw:value=>{read=value;},onPartial:progressive?partial:undefined});check();lastRaw=read;
+-     diagnostic('keymap','キーマップの取得が完了',{elapsedMs:Date.now()-began,layers:raw.layers.length,keys:raw.keys.length});
++     diagnostic('keymap','键位读取完成',{elapsedMs:Date.now()-began,layers:raw.layers.length,keys:raw.keys.length});
+      const names=runtimeNames?await readRuntimeNames(active):null;check();
+      // Combos the firmware could not answer this time (locked) stay as last read for this keyboard.
+      const combos=runtimeCombos?(await readRuntimeCombos(active,raw,names))??(targetKey&&snapshots.get(targetKey)?.combos)??null:null;check();
+@@ -83,23 +83,23 @@ export function createZmkSource({open,autoRegisterInput=false,diagnostics=()=>{}
+    }
+    if(session!==active||revision!==version){if(disable)await disable();return;}
+    stop=disable;passive=disable?.receiveOnly??receiveOnly;streamLive=streamLive||!!disable&&!passive;
+-   inputState={state:streamLive?'live':disable?'needs_unlock':'unsupported',secure:!!disable?.secure,registered:!!disable?.secure,...(!streamLive&&disable?{message:'キーボードのStudioを解除すると、押下やレイヤーの表示を開始します。'}:{})};
+-   diagnostic('input',streamLive?'操作情報の受信を開始':inputState.state,{state:inputState.state});
++   inputState={state:streamLive?'live':disable?'needs_unlock':'unsupported',secure:!!disable?.secure,registered:!!disable?.secure,...(!streamLive&&disable?{message:'在键盘向上解锁 Studio 后即可显示按键与层状态。'}:{})};
++   diagnostic('input',streamLive?'开始接收输入状态':inputState.state,{state:inputState.state});
+  }
+ 
+  async function setInputEnabled(enabled){
+    enabled=!!enabled;
+-   if(enabled&&!input)throw Error('この接続は操作の表示に対応していません（input: false）');
++   if(enabled&&!input)throw Error('此连接不显示实时输入状态');
+    const task=queue.catch(()=>{}).then(async()=>{
+      if(enabled===inputEnabled)return;
+      const active=session,version=revision;
+      if(!active){inputEnabled=enabled;return;}
+-     if(lockState!==false&&!active.inputCapabilities?.secureRequired)throw Error('入力通知の切替には、キーボード側でStudioを解除してください');
++     if(lockState!==false&&!active.inputCapabilities?.secureRequired)throw Error('切换输入通知修改前请解锁 Studio');
+      if(!enabled){
+        if(stop)await stop({strict:true});else await stopInput(active);
+        if(session===active&&revision===version){stop=null;knownStopped=true;passive=false;streamLive=false;}
+      }
+-     if(session!==active||revision!==version)throw Error('接続が変更されたため通知の切替を中止しました');
++     if(session!==active||revision!==version)throw Error('连接已变化，已停止切换通知');
+      const previous=inputEnabled;inputEnabled=enabled;
+      try{if(enabled)await ensureInput(active,version);}catch(error){inputEnabled=previous;throw error;}
+      if(lockState)reportLocked();else status('ready',undefined,streamLive);
+@@ -112,12 +112,12 @@ export function createZmkSource({open,autoRegisterInput=false,diagnostics=()=>{}
+    queue=queue.catch(()=>{}).then(()=>{if(session===active&&revision===version)return reload();}).catch(error=>{
+      if(session!==active||revision!==version)return;
+      diagnostic('keymap',String(error.message||error),{state:'error'});
+-     if(lockState&&(error.message==='Cancelled'||error.condition===1))reportLocked();else{if(snapshotReady)status(lockState?'locked':'ready',`キーマップを再取得できません：${String(error.message||error).slice(0,230)}`,streamLive);else status('error',String(error.message||error).slice(0,300));return error;}
++     if(lockState&&(error.message==='Cancelled'||error.condition===1))reportLocked();else{if(snapshotReady)status(lockState?'locked':'ready',`键位を再取得できません：${String(error.message||error).slice(0,230)}`,streamLive);else status('error',String(error.message||error).slice(0,300));return error;}
+    });return queue;
+  };
+- return{id:'zmk',setInputEnabled,zeroshift(){if(!session)throw Error('先に接続してください');return createZeroShift(session);},
++ return{id:'zmk',setInputEnabled,zeroshift(){if(!session)throw Error('请先连接键盘');return createZeroShift(session);},
+   /** The connected Studio session as it is, for a module's own settings UI that speaks Studio RPC (an embedded page). */
+-  studio(){if(!session)throw Error('先に接続してください');return session;},settings(kind){if(!session)throw Error('先に接続してください');return settingsClient(session,kind);},editor(){if(!session)throw Error('先に接続してください');if(editorCache?.session!==session)editorCache={session,editor:createZmkEditor(session,{raw:()=>lastRaw})};return editorCache.editor;},async registerClient(){if(!session)throw Error('先に接続してください');const active=session,version=revision;await registerInputClient(active);if(session!==active||revision!==version)throw Error('接続先が変更されたため登録後の再開を中止しました');if(stop){await stop();stop=null;}await refresh();},async revokeClient(all=false){if(!session)throw Error('先に接続してください');const active=session,version=revision;await revokeInputClient(active,all);if(session!==active||revision!==version)throw Error('接続先が変更されました');if(stop){await stop();stop=null;}streamLive=false;registrationSuppressed=true;inputState={state:'revoked',secure:true,registered:false,message:'このアプリへの操作情報の送信を許可していません。再接続すると初回の準備をやり直します。'};if(lockState)reportLocked();else status('ready',inputState.message);},async setKeyEventsEnabled(enabled){const previous=keyEventsEnabled;keyEventsEnabled=!!enabled;try{if(previous!==keyEventsEnabled&&stop?.setKeys)await stop.setKeys();}catch(error){keyEventsEnabled=previous;throw error;}},subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},
++  studio(){if(!session)throw Error('请先连接键盘');return session;},settings(kind){if(!session)throw Error('请先连接键盘');return settingsClient(session,kind);},editor(){if(!session)throw Error('请先连接键盘');if(editorCache?.session!==session)editorCache={session,editor:createZmkEditor(session,{raw:()=>lastRaw})};return editorCache.editor;},async registerClient(){if(!session)throw Error('请先连接键盘');const active=session,version=revision;await registerInputClient(active);if(session!==active||revision!==version)throw Error('连接目标已变化，已停止恢复注册会话');if(stop){await stop();stop=null;}await refresh();},async revokeClient(all=false){if(!session)throw Error('请先连接键盘');const active=session,version=revision;await revokeInputClient(active,all);if(session!==active||revision!==version)throw Error('连接目标已变化');if(stop){await stop();stop=null;}streamLive=false;registrationSuppressed=true;inputState={state:'revoked',secure:true,registered:false,message:'この应用への操作情報の送信を許可していません。再连接すると初次の準備をやり直します。'};if(lockState)reportLocked();else status('ready',inputState.message);},async setKeyEventsEnabled(enabled){const previous=keyEventsEnabled;keyEventsEnabled=!!enabled;try{if(previous!==keyEventsEnabled&&stop?.setKeys)await stop.setKeys();}catch(error){keyEventsEnabled=previous;throw error;}},subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},
+    async connect(target){const requested=++intent;await closeSession();if(requested!==intent)return;targetKey=typeof target==='string'?target:target?.profileKey||target?.id||null;const version=++revision;status('connecting');
+      const task=(async()=>{const active=await open(target);if(version!==revision){await active.close();return;}
+        session=active;lastRaw=null;lockState=null;knownStopped=false;
+@@ -126,7 +126,7 @@ export function createZmkSource({open,autoRegisterInput=false,diagnostics=()=>{}
+          lockState=!unlocked;
+          if(unlocked)void refresh();else{loadRevision++;reportLocked();}
+        });
+-       if(yieldToOthers)active.onForeign?.(()=>{if(session!==active)return;diagnostics({phase:'connection',action:'foreign',message:'ほかのアプリがキーボードを使い始めたので、接続を譲ります'});emit({type:'foreign'});intent++;void closeSession();});
++       if(yieldToOthers)active.onForeign?.(()=>{if(session!==active)return;diagnostics({phase:'connection',action:'foreign',message:'其他应用开始使用键盘，已释放连接'});emit({type:'foreign'});intent++;void closeSession();});
+        offClose=active.onClose(()=>{if(session===active){revision++;loadRevision++;session=null;lockState=null;knownStopped=false;streamLive=false;passive=false;snapshotReady=false;cachedSnapshot=false;inputState=null;const previous=stop;stop=null;if(previous)void previous();offLock?.();offClose?.();void active.close();status('disconnected');}});
+        await refresh();})();
+      openings.add(task);try{await task;}finally{openings.delete(task);}
+diff --git a/packages/zmk/input-v2.mjs b/packages/zmk/input-v2.mjs
+index 3f7b428..fe979fa 100644
+--- a/packages/zmk/input-v2.mjs
++++ b/packages/zmk/input-v2.mjs
+@@ -5,29 +5,29 @@ export async function capabilities(session,onProgress=()=>{}){
+  let result;
+  try{result=await session.custom(ID,inputCodec,{getCapabilities:true});}catch{}
+  const value=result?.capabilities;
+- if(value&&value.version!==2)throw Error('未対応の入力通知プロトコルです');
+- if(value?.secureRequired&&value.noiseProtocol!=='Noise_IK_25519_ChaChaPoly_SHA256')throw Error('未対応の通知認証方式です');
++ if(value&&value.version!==2)throw Error('不支持の入力通知プロトコルです');
++ if(value?.secureRequired&&value.noiseProtocol!=='Noise_IK_25519_ChaChaPoly_SHA256')throw Error('不支持の通知認証方式です');
+  const cap=value?.version===2?value:{version:1,secureRequired:false};
+  // A previously enrolled keyboard never silently falls back to plaintext.
+- if(session.security){onProgress({state:'credentials',secure:!!cap.secureRequired,message:'PCに保存した接続情報を確認しています…'});const saved=await session.security('inspect');if(saved.registered&&!cap.secureRequired)throw Error('登録済みキーボードの暗号化が無効です。FW設定を確認してください');}
++ if(session.security){onProgress({state:'credentials',secure:!!cap.secureRequired,message:'PCに保存した连接情報を確認しています…'});const saved=await session.security('inspect');if(saved.registered&&!cap.secureRequired)throw Error('已配对键盘の暗号化が無効です。FW设置を確認してください');}
+  session.inputCapabilities=cap;return cap;
+ }
+ export async function registerInputClient(session){
+  const cap=await capabilities(session);
+- if(!cap.secureRequired||!session.security)throw Error('この接続では操作情報の送信許可を保存できません');
++ if(!cap.secureRequired||!session.security)throw Error('この连接では操作情報の送信許可を保存できません');
+  const lock=(await session.rpc({core:{getLockState:true}})).core?.getLockState;
+- if(lock!==1){const error=Error('初回のみ、キーボードのStudioを解除してください。解除後は自動で準備します。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
++ if(lock!==1){const error=Error('初次のみ、键盘のStudioを解除してください。解除修改后は自动で準備します。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
+  const prepared=await session.security('enroll-prepare');
+  const response=await session.custom(ID,inputCodec,{registerClient:{publicKey:prepared.data}});
+- if(!response.registration)throw Error(response.error?.message||'登録できません');
++ if(!response.registration)throw Error(response.error?.message||'配对できません');
+  await session.security('enroll-commit',response.registration.devicePublicKey);
+ }
+ export async function revokeInputClient(session,all=false){
+  const cap=await capabilities(session);
+- if(!cap.secureRequired||!session.security)throw Error('この接続では操作情報の送信許可を管理できません');
++ if(!cap.secureRequired||!session.security)throw Error('この连接では操作情報の送信許可を管理できません');
+  const prepared=all?{data:[]}:await session.security('enroll-prepare');
+  const response=await session.custom(ID,inputCodec,{revokeClient:{publicKey:prepared.data,all}});
+- if(!response.ok)throw Error(response.error?.message||'登録解除にはStudioの解除が必要です');
++ if(!response.ok)throw Error(response.error?.message||'配对解除にはStudioの解除が必要です');
+  await session.security('forget');
+ }
+ export async function openInputV2(session,{onEvent,keyEvents,passive=false,layers=true,autoRegister=false,onProgress=()=>{},diagnostics=()=>{}}){
+@@ -35,20 +35,20 @@ export async function openInputV2(session,{onEvent,keyEvents,passive=false,layer
+  let secure=!!cap.secureRequired,closed=false,serial=Promise.resolve(),epoch=null,sequence=0,subscribed=false,resyncing=false,lastDiagnostic=0;
+  const queue=fn=>{const task=serial.then(fn);serial=task.catch(()=>{});return task;};
+  if(secure){
+-  if(!session.security)throw Error('暗号化通知には対応するネイティブアプリが必要です');
+-  onProgress({state:'credentials',secure:true,message:'PCに保存した接続情報を確認しています…'});
++  if(!session.security)throw Error('暗号化通知には対応するネイティブ应用が必要です');
++  onProgress({state:'credentials',secure:true,message:'PCに保存した连接情報を確認しています…'});
+   const saved=await session.security('inspect');
+   if(!saved.registered){
+-   if(!autoRegister){const error=Error('初回のみ、キーボードのStudioを解除して、このアプリから登録してください。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
++   if(!autoRegister){const error=Error('初次のみ、键盘のStudioを解除して、この应用から配对してください。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
+    const lock=(await session.rpc({core:{getLockState:true}})).core?.getLockState;
+-   if(lock!==1){const error=Error('初回のみ、キーボードのStudioを解除してください。解除後は自動で準備します。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
+-   onProgress({state:'registering',secure:true,registered:false,message:'このアプリへの操作情報の送信を許可しています…'});
++   if(lock!==1){const error=Error('初次のみ、键盘のStudioを解除してください。解除修改后は自动で準備します。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
++   onProgress({state:'registering',secure:true,registered:false,message:'この应用への操作情報の送信を許可しています…'});
+    await registerInputClient(session);
+   }
+   const handshake=async()=>{
+-   onProgress({state:'credentials',secure:true,registered:true,message:'PCに保存した接続情報を確認しています…'});
++   onProgress({state:'credentials',secure:true,registered:true,message:'PCに保存した连接情報を確認しています…'});
+    const begin=await session.security('begin');
+-   onProgress({state:'authenticating',secure:true,registered:true,message:'キーボードを確認しています…'});
++   onProgress({state:'authenticating',secure:true,registered:true,message:'键盘を確認しています…'});
+    return session.custom(ID,inputCodec,{handshake:begin.data});
+   };
+   let response=await handshake();
+@@ -56,12 +56,12 @@ export async function openInputV2(session,{onEvent,keyEvents,passive=false,layer
+   // its key): register again, as the first time, which needs Studio unlocked on the keyboard, then retry once.
+   if(!response.handshake&&response.error?.message==='Authentication failed'){
+    const lock=(await session.rpc({core:{getLockState:true}})).core?.getLockState;
+-   if(!autoRegister||lock!==1){const error=Error('キーボード側の登録が消えています（FW の更新など）。キーボードの Studio を解除すると、登録し直します。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
+-   onProgress({state:'registering',secure:true,registered:false,message:'このアプリへの操作情報の送信を許可しています…'});
++   if(!autoRegister||lock!==1){const error=Error('键盘側の配对が消えています（FW の更新など）。键盘の Studio を取消配对と、配对し直します。');error.code='INPUT_REGISTRATION_REQUIRED';throw error;}
++   onProgress({state:'registering',secure:true,registered:false,message:'この应用への操作情報の送信を許可しています…'});
+    await registerInputClient(session);
+    response=await handshake();
+   }
+-  if(!response.handshake)throw Error(response.error?.message||'キーボードの認証に失敗しました');
++  if(!response.handshake)throw Error(response.error?.message||'键盘の認証に失敗しました');
+   await session.security('finish',response.handshake.payload,response.handshake);
+   passive=false;
+  }
+@@ -75,7 +75,7 @@ export async function openInputV2(session,{onEvent,keyEvents,passive=false,layer
+   if(secure){
+    const packet=await session.security('encrypt',inputCodec.encode(value));
+    response=await session.custom(ID,inputCodec,{secure:{sessionId:packet.sessionId,counter:packet.counter,payload:packet.data}});
+-   if(!response.secure)throw Error(response.error?.message||'暗号化応答がありません');
++   if(!response.secure)throw Error(response.error?.message||'暗号化没有收到响应');
+    response=await decode(response.secure,'response');
+   }else response=await session.custom(ID,inputCodec,value);
+   if(response.error)throw Error(response.error.message);
+@@ -83,7 +83,7 @@ export async function openInputV2(session,{onEvent,keyEvents,passive=false,layer
+  }
+  async function applyState(state){
+   if(!state||state.activeLayerIds.length>32||state.layerOrder.length>32||state.keyCount>512||state.pressed.length>64)throw Error('受信した操作情報が不正です');
+-  if(new Set(state.layerOrder).size!==state.layerOrder.length||!state.layerOrder.includes(state.defaultLayerId)||state.activeLayerIds.some(id=>!state.layerOrder.includes(id)))throw Error('レイヤー状態が不正です');
++  if(new Set(state.layerOrder).size!==state.layerOrder.length||!state.layerOrder.includes(state.defaultLayerId)||state.activeLayerIds.some(id=>!state.layerOrder.includes(id)))throw Error('层状態が不正です');
+   if(native){await native.state(state);return;}
+   epoch=state.epoch;sequence=state.sequence;
+   onEvent({kind:'state',activeLayerIds:state.activeLayerIds,defaultLayerId:state.defaultLayerId,layerOrder:state.layerOrder,pressed:keyEvents()?Array.from({length:state.keyCount},(_,i)=>i).filter(i=>state.pressed[i>>3]&(1<<(i&7))):[]});
+@@ -113,7 +113,7 @@ export async function openInputV2(session,{onEvent,keyEvents,passive=false,layer
+  }catch(error){closed=true;initialized();unsubscribe();await native?.stop();if(secure)await session.security('close').catch(()=>{});throw error;}
+  const stop=async({strict=false}={})=>{
+   if(closed)return;
+-  if(!passive){diagnostics({phase:'input',action:'stop',message:'キーボードへ操作情報の送信停止を要求'});try{await queue(()=>request({disableStream:{}}));diagnostics({phase:'input',action:'stopped',message:'キーボードの送信停止を確認'});}catch(error){diagnostics({phase:'input',action:'stop',level:'error',message:String(error.message||error).slice(0,300)});if(strict)throw error;}}
++  if(!passive){diagnostics({phase:'input',action:'stop',message:'键盘へ操作情報の送信停止を要求'});try{await queue(()=>request({disableStream:{}}));diagnostics({phase:'input',action:'stopped',message:'键盘の送信停止を確認'});}catch(error){diagnostics({phase:'input',action:'stop',level:'error',message:String(error.message||error).slice(0,300)});if(strict)throw error;}}
+   closed=true;unsubscribe();await native?.stop();if(secure)await session.security('close');
+  };
+  stop.receiveOnly=passive;stop.v2=true;stop.secure=secure;
+diff --git a/packages/zmk/model.mjs b/packages/zmk/model.mjs
+index 04ece3c..a12e674 100644
+--- a/packages/zmk/model.mjs
++++ b/packages/zmk/model.mjs
+@@ -2,24 +2,24 @@ import {behaviorAlias,numericDisplayKey,directionKey} from './display-keys.mjs';
+ const finite = value => typeof value === 'number' && Number.isFinite(value);
+ const text = value => String(value ?? '').slice(0, 96);
+ export function normalizeSnapshot(raw) {
+-  if (!raw || !Array.isArray(raw.keys) || !raw.keys.length || raw.keys.length > 512 || !Array.isArray(raw.layers) || !raw.layers.length || raw.layers.length > 32) throw Error('レイアウトまたはレイヤーを取得できません');
++  if (!raw || !Array.isArray(raw.keys) || !raw.keys.length || raw.keys.length > 512 || !Array.isArray(raw.layers) || !raw.layers.length || raw.layers.length > 32) throw Error('无法读取布局或层信息');
+   const keys = raw.keys.map((key, position) => {
+     const result = { position };
+     for (const field of ['x','y','width','height','r','rx','ry']) result[field] = key[field] ?? 0;
+-    if (Object.values(result).some(v => !finite(v) || Math.abs(v) > 1000000) || result.width <= 0 || result.height <= 0 || result.width > 1000 || result.height > 1000) throw Error('物理レイアウトの座標が不正です');
++    if (Object.values(result).some(v => !finite(v) || Math.abs(v) > 1000000) || result.width <= 0 || result.height <= 0 || result.width > 1000 || result.height > 1000) throw Error('物理布局坐标无效');
+     return result;
+   });
+   const layers = raw.layers.map(layer => {
+-    if (!Number.isInteger(layer.id) || !Array.isArray(layer.bindings) || layer.bindings.length !== keys.length) throw Error('キー配列と物理レイアウトの個数が一致しません');
++    if (!Number.isInteger(layer.id) || !Array.isArray(layer.bindings) || layer.bindings.length !== keys.length) throw Error('键位数量与物理布局不一致');
+     return { id: layer.id, name: text(layer.name || `Layer ${layer.id}`), bindings: layer.bindings.map(binding => {
+       // -1: the keyboard could not find the behavior (DYA fast-keymap: a saved binding whose behavior is not in this
+       // firmware). Shown as an unknown key instead of failing the whole keymap.
+       const u32 = v => Number.isInteger(v) && v >= 0 && v <= 0xffffffff;
+-      if (!binding || !(u32(binding.behaviorId) || binding.behaviorId === -1) || !u32(binding.param1) || !u32(binding.param2)) throw Error('キー割当の値が不正です');
++      if (!binding || !(u32(binding.behaviorId) || binding.behaviorId === -1) || !u32(binding.param1) || !u32(binding.param2)) throw Error('键位绑定值无效');
+       return { behaviorId: binding.behaviorId, param1: binding.param1, param2: binding.param2 };
+     }) };
+   });
+-  if (new Set(layers.map(l => l.id)).size !== layers.length) throw Error('レイヤーIDが重複しています');
++  if (new Set(layers.map(l => l.id)).size !== layers.length) throw Error('层 ID 重复');
+   const values = v => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).slice(0, 64).filter(([k]) => /^\d+$/.test(k)).map(([k, name]) => [k, text(name)]));
+   const behaviors = Object.fromEntries(Object.entries(raw.behaviors || {}).slice(0,512).map(([id, detail]) => [id, { name: text(detail.name), alias: text(detail.alias), values: values(detail.values) }]));
+   const serial = typeof raw.serial === 'string' && /^[0-9A-F]{1,64}$/.test(raw.serial) ? raw.serial : undefined;
+@@ -29,7 +29,7 @@ export function hidLabel(usage) {
+   const mods=usage>>>24;if(mods)return `${['Ctrl','Shift','Alt','⌘','RCtrl','RShift','RAlt','R⌘'].filter((_,i)=>mods&(1<<i)).join('+')}+${hidLabel(usage&0xffffff)}`;
+   const page=usage>>>16, code=usage&0xffff;
+   // Consumer page (media keys), named as Keeb Studio's key picker names them.
+-  if (page === 0x0c) return ({0xe9:'音量+',0xea:'音量-',0xe2:'ミュート',0xcd:'再生/停止',0xb5:'次',0xb6:'前',0xb7:'停止',0x6f:'明るく',0x70:'暗く'})[code] || `HID c:${code.toString(16)}`;
++  if (page === 0x0c) return ({0xe9:'音量＋',0xea:'音量－',0xe2:'静音',0xcd:'播放／暂停',0xb5:'下一首',0xb6:'修改前',0xb7:'停止',0x6f:'调亮',0x70:'调暗'})[code] || `HID c:${code.toString(16)}`;
+   if (page !== 0 && page !== 7) return `HID ${page.toString(16)}:${code.toString(16)}`;
+   if (code>=104 && code<=115) return `F${code-91}`;
+   if (code>=89 && code<=97) return `KP${code-88}`;
+@@ -37,7 +37,7 @@ export function hidLabel(usage) {
+   if (code>=30 && code<=38) return String(code-29);
+   if (code===39) return '0';
+   if (code>=58 && code<=69) return `F${code-57}`;
+-  return ({40:'Enter',41:'Esc',42:'⌫',43:'Tab',44:'Space',45:'−',46:'=',47:'[',48:']',49:'\\',51:';',52:"'",53:'`',54:',',55:'.',56:'/',57:'Caps',73:'Ins',74:'Home',75:'PgUp',76:'Del',77:'End',78:'PgDn',79:'→',80:'←',81:'↓',82:'↑',70:'PrtSc',71:'ScrLk',72:'Pause',83:'NumLk',84:'KP/',85:'KP*',86:'KP-',87:'KP+',88:'KP Enter',98:'KP0',99:'KP.',100:'\\',101:'Menu',103:'KP=',135:'ろ',136:'かな/カナ',137:'¥',138:'変換',139:'無変換',144:'かな',145:'英数',224:'Ctrl',225:'Shift',226:'Alt',227:'⌘',228:'Ctrl',229:'Shift',230:'Alt',231:'⌘'})[code] || `Key ${code}`;
++  return ({40:'Enter',41:'Esc',42:'⌫',43:'Tab',44:'Space',45:'−',46:'=',47:'[',48:']',49:'\\',51:';',52:"'",53:'`',54:',',55:'.',56:'/',57:'Caps',73:'Ins',74:'Home',75:'PgUp',76:'Del',77:'End',78:'PgDn',79:'→',80:'←',81:'↓',82:'↑',70:'PrtSc',71:'ScrLk',72:'Pause',83:'NumLk',84:'KP/',85:'KP*',86:'KP-',87:'KP+',88:'KP Enter',98:'KP0',99:'KP.',100:'\\',101:'Menu',103:'KP=',135:'Ro 键',136:'平假名／片假名',137:'¥',138:'转换',139:'无转换',144:'假名',145:'英数',224:'Ctrl',225:'Shift',226:'Alt',227:'⌘',228:'Ctrl',229:'Shift',230:'Alt',231:'⌘'})[code] || `Key ${code}`;
+ }
+ export function bindingLabel(binding, behaviors) {
+   const detail=behaviors[binding.behaviorId];
+diff --git a/packages/zmk/runtime-names.mjs b/packages/zmk/runtime-names.mjs
+index 6817a63..d3270f4 100644
+--- a/packages/zmk/runtime-names.mjs
++++ b/packages/zmk/runtime-names.mjs
+@@ -11,7 +11,7 @@ export function runtimeKind(detail) {
+ 
+ /**
+  * The names of the runtime tap dances and macros by number, read from the firmware, so a key bound to &rtd 0
+- * can show "Q / 2回 Esc" rather than "rtd". Empty maps when the firmware has neither module or does not answer.
++ * can show "Q / 2次 Esc" rather than "rtd". Empty maps when the firmware has neither module or does not answer.
+  */
+ export async function readRuntimeNames(session) {
+   const names = {rtd: new Map(), rmacro: new Map()}, text = value => String(value ?? '').slice(0, 48);
+diff --git a/packages/zmk/session.mjs b/packages/zmk/session.mjs
+index e0e57c3..ba65135 100644
+--- a/packages/zmk/session.mjs
++++ b/packages/zmk/session.mjs
+@@ -18,9 +18,9 @@ export async function readSnapshot({rpc,custom,find,name,serial,check=()=>{},onR
+   let keys,layers,layoutName,source;
+   const behaviors={};
+   if(find('cormoran__fast_keymap')) {
+-    const get=async request=>{const result=await custom('cormoran__fast_keymap',fastCodec,request);check();if(result.error)throw Error('高速キーマップ取得に失敗しました');return result;};
++    const get=async request=>{const result=await custom('cormoran__fast_keymap',fastCodec,request);check();if(result.error)throw Error('快速读取键位失败');return result;};
+     const snapshot=(await get({getSnapshot:true})).snapshot;
+-    if(!snapshot?.layers?.length || snapshot.layers.length>32)throw Error('レイヤー情報が不正です');
++    if(!snapshot?.layers?.length || snapshot.layers.length>32)throw Error('层信息无效');
+     // fast-keymap fingerprints are opaque cache keys: reuse a group from the last load while its fp matches.
+     const key=`zmk-fast-keymap:${name}`,saved=readCache(cache,key),hit=(fp,value)=>fp&&value?.fp===fp?value.data:undefined;
+     const layoutFp=`${snapshot.activeLayoutIndex}:${snapshot.physicalLayoutFp}`;
+@@ -52,9 +52,9 @@ export async function readSnapshot({rpc,custom,find,name,serial,check=()=>{},onR
+     const layouts=(await rpc({keymap:{getPhysicalLayouts:true}})).keymap?.getPhysicalLayouts;check();
+     const layout=layouts?.layouts?.[layouts.activeLayoutIndex];
+     keys=layout?.keys;layoutName=layout?.name;layers=map?.layers;
+-    if(!keys?.length || keys.length>512 || !layers?.length || layers.length>32) throw Error('Studioの物理レイアウト/キーマップを取得できません');
++    if(!keys?.length || keys.length>512 || !layers?.length || layers.length>32) throw Error('无法读取 Studio 物理布局或键位');
+     const ids=[...new Set(layers.flatMap(layer=>layer.bindings.map(b=>b.behaviorId)))];
+-    if(ids.length>128)throw Error('Behavior数が表示上限を超えています');
++    if(ids.length>128)throw Error('动作数量超过显示向上限');
+     for(const id of ids) {
+       try { const info=(await rpc({behaviors:{getBehaviorDetails:{behaviorId:id}}})).behaviors?.getBehaviorDetails; check();if(info)behaviors[id]={name:info.displayName,values:valueNames(info.metadata)}; }
+       catch(error) {check(); /* Unknown behavior keeps its numeric id. */}
+@@ -69,7 +69,7 @@ export async function stopInput(session) {
+   if(!find('zmk__input_stream'))return;
+   if((await capabilities(session)).secureRequired){const stop=await openInputV2(session,{onEvent:()=>{},keyEvents:()=>false,layers:false});await stop({strict:true});return;}
+   const response=await custom('zmk__input_stream',inputCodec,{disableStream:{}});
+-  if(response.error||!response.ok)throw Error('入力通知を停止できません。Studioを解除してください');
++  if(response.error||!response.ok)throw Error('无法停止输入通知，请解锁 Studio');
+ }
+ export async function startInput(session) {
+   const {custom,disableCustom=custom,find,subscribe,onEvent,keyEvents=()=>true,passive=false}=session;
+@@ -82,7 +82,7 @@ export async function startInput(session) {
+     if(!keyEvents()&&payload[0]===10)return;
+     try { const event=inputCodec.notification(payload);if(event.layerChange)onEvent({kind:'layer',index:event.layerChange.layerIndex});if(event.keyEvent&&keyEvents())onEvent({kind:'key',position:event.keyEvent.position,pressed:event.keyEvent.pressed}); }catch{/* Drop malformed telemetry without changing the display. */}
+   });
+-  try { if(!passive){const response=await custom('zmk__input_stream',inputCodec,{enableStream:{}});if(response.error || !response.ok)throw Error('入力通知を開始できません');} }
++  try { if(!passive){const response=await custom('zmk__input_stream',inputCodec,{enableStream:{}});if(response.error || !response.ok)throw Error('无法启动输入通知');} }
+   catch(error){unsubscribe();await native?.stop();throw error;}
+   if(native)await native.state(null);
+   let stopped=false;
+diff --git a/packages/zmk/settings.mjs b/packages/zmk/settings.mjs
+index 8dcffc0..2d17181 100644
+--- a/packages/zmk/settings.mjs
++++ b/packages/zmk/settings.mjs
+@@ -66,10 +66,10 @@ export function settingsClient(session, kind) {
+       let result;
+       try { result = await session.custom(m.id, codec, request); }
+       catch (error) {
+-        if (error?.condition === UNLOCK_REQUIRED) throw Object.assign(Error('この設定を変えるには、キーボード側で Studio のロックを解除してください'), {unlockRequired: true});
++        if (error?.condition === UNLOCK_REQUIRED) throw Object.assign(Error('修改此项修改前，请在键盘向上解锁 Studio'), {unlockRequired: true});
+         throw error;
+       }
+-      if (result.type === 'error') throw Object.assign(Error(result.value?.message || 'キーボードが設定を受け付けませんでした'), {code: result.value?.code});
++      if (result.type === 'error') throw Object.assign(Error(result.value?.message || '键盘未接受配置'), {code: result.value?.code});
+       return result;
+     },
+     /** Notifications of the module (battery history, activity settings), decoded. */
+diff --git a/packages/zmk/studio-session.mjs b/packages/zmk/studio-session.mjs
+index 5704411..8b2a10a 100644
+--- a/packages/zmk/studio-session.mjs
++++ b/packages/zmk/studio-session.mjs
+@@ -1,5 +1,5 @@
+ import {create_rpc_connection} from '@zmkfirmware/zmk-studio-ts-client';
+-async function deadline(promise,ms=8000){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('通信がタイムアウトしました')),ms))]);}finally{clearTimeout(timer);}}
++async function deadline(promise,ms=8000){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('通信超时')),ms))]);}finally{clearTimeout(timer);}}
+ /** transport: label, readable, writable, abortController, async close(). */
+ export async function createStudioSession(transport){
+  const {abortController}=transport,closedListeners=new Set(),lockListeners=new Set(),listeners=new Map(),foreignListeners=new Set();let closing=false,closingPromise,requestId=0;
+@@ -17,15 +17,15 @@ export async function createStudioSession(transport){
+    let id=value?.requestId;if(!pending.has(id)&&!id&&value?.meta&&pending.size===1)id=pending.keys().next().value;
+    const answer=pending.get(id);
+    if(answer){pending.delete(id);answer(value);}
+-   else{diagnostic('ほかのアプリへの応答を受信',{level:'warn',action:'rpc-foreign'});for(const listener of foreignListeners)try{listener();}catch{}}
++   else{diagnostic('收到其他应用的响应',{level:'warn',action:'rpc-foreign'});for(const listener of foreignListeners)try{listener();}catch{}}
+  }}catch{}finally{responses.releaseLock();for(const answer of pending.values())answer(null);pending.clear();}})();
+  // One request at a time, as call_rpc did (the firmware answers in order; the readers are simpler).
+  function callRpc(request){
+   const run=async()=>{
+    const id=wireId=(wireId+1)>>>0,answered=new Promise(resolve=>pending.set(id,resolve)),writer=connection.request_writable.getWriter();
+    try{await writer.write({...request,requestId:id});}finally{writer.releaseLock();}
+-   try{const value=await deadline(answered);if(!value)throw Error('応答がありません');
+-     if(value.meta?.noResponse)throw Error('応答がありません');if(value.meta?.simpleError!==undefined)throw Error(`キーボードがエラーを返しました（${value.meta.simpleError}）`);return value;}
++   try{const value=await deadline(answered);if(!value)throw Error('没有收到响应');
++     if(value.meta?.noResponse)throw Error('没有收到响应');if(value.meta?.simpleError!==undefined)throw Error(`键盘返次错误（${value.meta.simpleError}）`);return value;}
+    finally{pending.delete(id);}
+   };
+   const result=queue.then(run,run);queue=result.catch(()=>{});return result;
+@@ -33,11 +33,11 @@ export async function createStudioSession(transport){
+  async function close(){if(closingPromise)return closingPromise;closing=true;closingPromise=(async()=>{abortController.abort();await transport.close();})();return closingPromise;}
+  async function rpc(request){
+   const group=Object.keys(request||{})[0]||'unknown',method=Object.keys(request?.[group]||{})[0]||'unknown',id=++requestId,began=Date.now(),label=`${group}.${method}`;
+-  diagnostic('Studioへ要求を送信',{level:'debug',action:'rpc-start',request:label,requestId:id,timeoutMs:8000});
+-  try{const response=await callRpc(request);diagnostic('Studioの応答を受信',{level:'debug',action:'rpc-complete',request:label,requestId:id,elapsedMs:Date.now()-began});return response;}
++  diagnostic('正在发送 Studio 请求',{level:'debug',action:'rpc-start',request:label,requestId:id,timeoutMs:8000});
++  try{const response=await callRpc(request);diagnostic('已收到 Studio 响应',{level:'debug',action:'rpc-complete',request:label,requestId:id,elapsedMs:Date.now()-began});return response;}
+   catch(error){
+-   diagnostic(String(error.message||error),{level:'error',action:'rpc-failed',request:label,requestId:id,elapsedMs:Date.now()-began,code:String(error.message||error).includes('タイムアウト')?'RPC_TIMEOUT':'RPC_FAILED'});
+-   if(!closing&&String(error.message||error).includes('タイムアウト')){try{await close();}catch(cleanup){diagnostic(String(cleanup.message||cleanup),{level:'error',action:'rpc-cleanup-failed',request:label,requestId:id});}finally{for(const listener of closedListeners)listener();}}
++   diagnostic(String(error.message||error),{level:'error',action:'rpc-failed',request:label,requestId:id,elapsedMs:Date.now()-began,code:String(error.message||error).includes('超时')?'RPC_TIMEOUT':'RPC_FAILED'});
++   if(!closing&&String(error.message||error).includes('超时')){try{await close();}catch(cleanup){diagnostic(String(cleanup.message||cleanup),{level:'error',action:'rpc-cleanup-failed',request:label,requestId:id});}finally{for(const listener of closedListeners)listener();}}
+    throw error;
+   }
+  }
+@@ -48,16 +48,16 @@ export async function createStudioSession(transport){
+  }}catch{}finally{reader.releaseLock();if(!closing)for(const listener of closedListeners)listener();}})();
+  const subsystems=new Map();
+  const result={name:transport.label,rpc,find:id=>subsystems.get(id),
+-   async custom(id,codec,request){const sub=subsystems.get(id);if(!sub)throw Error('未対応の通知機能です');const response=await rpc({custom:{call:{subsystemIndex:sub.index,payload:codec.encode(request)}}});const payload=response.custom?.call?.payload;if(!payload)throw Error('応答がありません');return codec.decode(payload);},
+-   subscribe(id,callback){const sub=subsystems.get(id);if(!sub)throw Error('未対応');let set=listeners.get(sub.index);if(!set)listeners.set(sub.index,set=new Set());set.add(callback);return()=>set.delete(callback);},
++   async custom(id,codec,request){const sub=subsystems.get(id);if(!sub)throw Error('不支持此通知功能');const response=await rpc({custom:{call:{subsystemIndex:sub.index,payload:codec.encode(request)}}});const payload=response.custom?.call?.payload;if(!payload)throw Error('没有收到响应');return codec.decode(payload);},
++   subscribe(id,callback){const sub=subsystems.get(id);if(!sub)throw Error('不支持');let set=listeners.get(sub.index);if(!set)listeners.set(sub.index,set=new Set());set.add(callback);return()=>set.delete(callback);},
+    onLock(callback){lockListeners.add(callback);return()=>lockListeners.delete(callback);},
+    /** Another app answered on the same Studio connection (BLE): see the note on the ids above. */
+    onForeign(callback){foreignListeners.add(callback);return()=>foreignListeners.delete(callback);},onClose(callback){closedListeners.add(callback);return()=>closedListeners.delete(callback);},close};
+  const diagnostic=(message,extra={})=>{try{transport.diagnostics?.({phase:'studio',message,...extra});}catch{}};
+- try{diagnostic('Studioの機器情報を取得');const info=(await rpc({core:{getDeviceInfo:true}})).core?.getDeviceInfo;result.name=info?.name||transport.label;
++ try{diagnostic('正在读取 Studio 设备信息');const info=(await rpc({core:{getDeviceInfo:true}})).core?.getDeviceInfo;result.name=info?.name||transport.label;
+    // The keyboard's own serial (ZMK: the chip's hardware id, also its USB serial): the same keyboard over USB and BLE.
+    if(info?.serialNumber?.length)result.serial=Array.from(info.serialNumber.slice(0,32),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+-   try{diagnostic('Studioの対応機能を確認');const r=await rpc({custom:{listCustomSubsystems:{}}});for(const info of r.custom?.listCustomSubsystems?.subsystems||[])subsystems.set(info.identifier,info);}catch(error){if(closing)throw error;/* Standard Studio has no custom subsystem. */}
++   try{diagnostic('正在确认 Studio 支持的功能');const r=await rpc({custom:{listCustomSubsystems:{}}});for(const info of r.custom?.listCustomSubsystems?.subsystems||[])subsystems.set(info.identifier,info);}catch(error){if(closing)throw error;/* Standard Studio has no custom subsystem. */}
+    return result;
+  }catch(error){diagnostic(String(error.message||error),{level:'error'});try{await close();}catch(cleanup){diagnostic(String(cleanup.message||cleanup),{level:'error',action:'open-cleanup-failed'});}throw error;}
+ }
+diff --git a/packages/zmk/zeroshift.mjs b/packages/zmk/zeroshift.mjs
+index 61df314..1686380 100644
+--- a/packages/zmk/zeroshift.mjs
++++ b/packages/zmk/zeroshift.mjs
+@@ -6,27 +6,27 @@
+  *   write    [2, side, ids] -> same as read. Saved ids take effect when that half restarts.
+  * side: 0 = left, 1 = right.
+  */
+-export const ZEROSHIFT='zeroshift__v1';
++export const ZER操作系统HIFT='zeroshift__v1';
+ const raw={encode:bytes=>Uint8Array.from(bytes),decode:bytes=>new Uint8Array(bytes)};
+ const UNLOCK_REQUIRED=1;
+ async function call(session,bytes){
+- try{return await session.custom(ZEROSHIFT,raw,bytes);}
+- catch(error){if(error?.condition===UNLOCK_REQUIRED)throw Error('モジュールの設定にはキーボード側で Studio の解除が必要です');throw error;}
++ try{return await session.custom(ZER操作系统HIFT,raw,bytes);}
++ catch(error){if(error?.condition===UNLOCK_REQUIRED)throw Error('修改模块修改前请在键盘向上解锁 Studio');throw error;}
+ }
+ function slotsOf(descriptor,side){
+  const list=descriptor[side]??descriptor.slots;
+- if(!Array.isArray(list)||list.length>16)throw Error('ZeroShift の構成が不正です');
++ if(!Array.isArray(list)||list.length>16)throw Error('ZeroShift 配置格式无效');
+  return list.map(s=>({label:String(s?.label??''),modes:(Array.isArray(s?.modes)?s.modes:[]).filter(m=>Array.isArray(m)&&Number.isInteger(m[0])&&m[0]>=0&&m[0]<=255).map(([id,name])=>({id,name:String(name??'')}))}));
+ }
+ function state(bytes,count){
+- if(bytes.length<4)throw Error('ZeroShift の応答が不正です');
++ if(bytes.length<4)throw Error('ZeroShift 响应格式无效');
+  const status=new DataView(bytes.buffer,bytes.byteOffset,4).getInt32(0,true);
+- if(status)throw Error(`ZeroShift の操作に失敗しました（${status}）`);
+- if(bytes.length<4+2*count)throw Error('ZeroShift の応答が短すぎます');
++ if(status)throw Error(`ZeroShift 操作失败（${status}）`);
++ if(bytes.length<4+2*count)throw Error('ZeroShift 响应不完整');
+  return{saved:[...bytes.slice(4,4+count)],active:[...bytes.slice(4+count,4+2*count)]};
+ }
+ export function createZeroShift(session){
+- if(!session.find(ZEROSHIFT))return null;
++ if(!session.find(ZER操作系统HIFT))return null;
+  let descriptor=null;
+  const describe=async()=>{
+   if(descriptor)return descriptor;
+@@ -40,6 +40,6 @@ export function createZeroShift(session){
+   /** {saved, active} mode ids for each slot of one half. */
+   async read(side){const d=await describe();return state(await call(session,[1,sideIndex(side)]),d.sides[sideIndex(side)].slots.length);},
+   /** Saves mode ids for one half; they apply when that half restarts. */
+-  async write(side,ids){const d=await describe(),count=d.sides[sideIndex(side)].slots.length;if(ids.length!==count)throw Error('スロットの数が合いません');return state(await call(session,[2,sideIndex(side),...ids]),count);},
++  async write(side,ids){const d=await describe(),count=d.sides[sideIndex(side)].slots.length;if(ids.length!==count)throw Error('模块槽位数量不匹配');return state(await call(session,[2,sideIndex(side),...ids]),count);},
+  };
+ }

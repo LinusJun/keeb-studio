@@ -1,13 +1,10 @@
 import type {ReactNode} from 'react';
-import {useDark} from '../lib/use-dark';
 
 /** The pieces the help pages are written with. */
 
-/** A screenshot from the demo, in the app's theme (public/help/<theme>/<name>.jpg, made by scripts/help-shots.mjs). */
-export function Shot({name, alt}: {name: string; alt: string}) {
-  const dark = useDark();
-  return <img src={`${import.meta.env.BASE_URL}help/${dark ? 'dark' : 'light'}/${name}.jpg`} alt={alt} loading="lazy" className="mt-1 w-full rounded-lg border border-line" />;
-}
+/** Upstream screenshots use Japanese and a different keymap. Keep the translated steps;
+ * add screenshots only after capturing this edition's actual layouts. */
+export function Shot(_props: {name: string; alt: string}) { return null; }
 /** A list of points: 「name」：what it is. */
 export const Points = ({items}: {items: ReactNode[]}) => <ul className="flex list-disc flex-col gap-1.5 pl-5">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>;
 /** Steps to follow, numbered. */

@@ -1,7 +1,8 @@
 import type {StudioSession} from '@4mplelab/keebline-zmk';
 import type {KeyboardDefinition} from './definitions';
-import {mockSettings} from './mock-settings';
-import {keycodes} from './keycodes';
+import {mockSettings} from './mock-settings.ts';
+import {keycodes} from './keycodes.ts';
+import {DemoLisMPointer} from './lism-pointer.ts';
 
 /*
  * The demo keyboard (キーボードなしで試す): a fake, unlocked keyboard over the standard Studio RPC and the
@@ -72,14 +73,16 @@ function param(text: string, scroll: number): number {
     const v = dir[1] === 'SCRL' ? scroll : 600, up = dir[1] === 'SCRL' ? v : -v; // scroll up is +Y, moving up is -Y
     return dir[2] === 'UP' ? axis(0, up) : dir[2] === 'DOWN' ? axis(0, -up) : axis(dir[2] === 'LEFT' ? -v : v, 0);
   }
-  return keycodes.find(k => k.names.includes(text))?.value ?? 0;
+  const found = keycodes.find(k => k.names.includes(text));
+  if (!found) throw Error(`Unknown demo key parameter: ${text}`);
+  return found.value;
 }
 
 /**
  * The demo keymap: the keyboard's own (demo.json, made from its ZMK keymap by scripts/demo-keymap.mjs),
  * else a plain one. Behaviors the keymap uses that the demo does not know are listed under their alias.
  */
-function demoKeymap(definition: KeyboardDefinition, size: number) {
+export function demoKeymap(definition: KeyboardDefinition, size: number) {
   const ids = new Map<string, number>(), meta: Record<number, Meta> = {};
   // The keyboard's own behaviors (keyboard.json `behaviors`), as its firmware would report them.
   const own = Object.fromEntries(Object.entries(definition.behaviors ?? {}).map(([alias, c]) =>
@@ -90,20 +93,26 @@ function demoKeymap(definition: KeyboardDefinition, size: number) {
     return ids.get(alias)!;
   };
   Object.keys(KNOWN).forEach(id);
+  if(definition.id==='lism' && definition.logicalKeyCount===58)id('screen_next');
   const demo = definition.demo, scroll = demo?.scroll ?? 10;
   const parse = (text: string): Binding => {
     const [head, ...rest] = text.replace(/^&/, '').split(' ');
     const value = (x: string) => (x in constants ? constants[x] : param(x, scroll));
     return {behaviorId: id(head), param1: rest[0] ? value(rest[0]) : 0, param2: rest[1] ? value(rest[1]) : 0};
   };
-  const fit = (list: Binding[]) => Array.from({length: size}, (_, i) => list[i] ?? {behaviorId: id('trans'), param1: 0, param2: 0});
+  const fit = (list: Binding[]) => {
+    if (definition.logicalKeyCount !== undefined && list.length !== definition.logicalKeyCount)
+      throw Error('Demo bindings do not match the firmware logical layout');
+    if (list.length > size) throw Error('Demo bindings would be truncated');
+    return Array.from({length: size}, (_, i) => list[i] ?? {behaviorId: id('trans'), param1: 0, param2: 0});
+  };
   const layers = demo?.layers.length
     ? demo.layers.map((l, i) => ({id: i, name: l.name, bindings: fit(l.bindings.map(parse))}))
     : [{id: 0, name: 'Default', bindings: fit([])}];
   return {layers, behaviors: meta, ids, maxLayers: demo?.maxLayers ?? 8};
 }
 
-export function mockSession(definition: KeyboardDefinition): StudioSession {
+export function mockSession(definition: KeyboardDefinition): StudioSession & {lismPointer?: DemoLisMPointer} {
   const keys = definition.layout ?? [];
   const made = demoKeymap(definition, keys.length);
   let saved = made.layers;
@@ -115,17 +124,21 @@ export function mockSession(definition: KeyboardDefinition): StudioSession {
   const modes = (definition.modules ?? []).map(m => [m.zeroshiftMode, m.name]);
   const halves = (['left', 'right'] as const).map(side => definition.slots.filter(s => s.half === side));
   const pick = (type: string) => definition.modules?.find(m => m.type === type)?.zeroshiftMode ?? 0;
-  const zs: number[][] = [halves[0].map(() => pick('encoder-v')), halves[1].map(() => pick('trackball'))];
-  const settings = mockSettings();
+  const zs: number[][] = halves.map((slots, side) => slots.map(s => pick(s.defaultType ?? (side ? 'trackball' : 'encoder-v'))));
+  const settings = mockSettings(definition.logicalKeyCount === 58 ? made.ids : undefined);
+  const lismPointer = definition.id === 'lism' ? new DemoLisMPointer() : undefined;
   const behaviors = made.behaviors;
   const name = definition.match.studioDeviceName[0] ?? definition.name;
   return {
     name,
+    lismPointer,
     async rpc(r: any) {
       await new Promise(done => setTimeout(done, 20));
       if (r.core?.getLockState !== undefined) return {core: {getLockState: 1}};
       if (r.core?.getDeviceInfo !== undefined) return {core: {getDeviceInfo: {name}}};
       if (r.keymap?.getKeymap) return {keymap: {getKeymap: {layers: structuredClone(layers), availableLayers: made.maxLayers - layers.length, maxLayerNameLength: 20 /* free slots, as ZMK counts them */}}};
+      if (definition.fixedLayers && (r.keymap?.addLayer || r.keymap?.removeLayer || r.keymap?.restoreLayer || r.keymap?.moveLayer))
+        throw Error('LisM layer IDs are fixed; edit bindings instead');
       if (r.keymap?.addLayer) {
         if (layers.length >= made.maxLayers) return {keymap: {addLayer: {err: 2}}};
         const id = Math.max(...layers.map(l => l.id), ...removed.map(l => l.id)) + 1, l = {id, name: '', bindings: blank()};
@@ -139,9 +152,9 @@ export function mockSession(definition: KeyboardDefinition): StudioSession {
       if (r.behaviors?.listAllBehaviors) return {behaviors: {listAllBehaviors: {behaviors: Object.keys(behaviors).map(Number)}}};
       if (r.behaviors?.getBehaviorDetails) { const id = r.behaviors.getBehaviorDetails.behaviorId; return {behaviors: {getBehaviorDetails: {id, ...behaviors[id]}}}; }
       if (r.keymap?.setLayerBinding) { const {layerId, keyPosition, binding} = r.keymap.setLayerBinding; layers.find(l => l.id === layerId)!.bindings[keyPosition] = binding; return {keymap: {setLayerBinding: 0}}; }
-      if (r.keymap?.checkUnsavedChanges) return {keymap: {checkUnsavedChanges: JSON.stringify(layers) !== JSON.stringify(saved)}};
-      if (r.keymap?.saveChanges) { saved = structuredClone(layers); removed = []; return {keymap: {saveChanges: {ok: true}}}; }
-      if (r.keymap?.discardChanges) { layers = structuredClone(saved); removed = []; return {keymap: {discardChanges: true}}; }
+      if (r.keymap?.checkUnsavedChanges) return {keymap: {checkUnsavedChanges: JSON.stringify(layers) !== JSON.stringify(saved) || !!lismPointer?.unsaved}};
+      if (r.keymap?.saveChanges) { saved = structuredClone(layers); removed = []; lismPointer?.save(); return {keymap: {saveChanges: {ok: true}}}; }
+      if (r.keymap?.discardChanges) { layers = structuredClone(saved); removed = []; lismPointer?.discard(); return {keymap: {discardChanges: true}}; }
       throw Error('demo: unsupported request');
     },
     async custom(id: string, codec: any, request: any) {
@@ -151,7 +164,8 @@ export function mockSession(definition: KeyboardDefinition): StudioSession {
       const bytes: Uint8Array = codec.encode(request), side = bytes[1] ?? 0;
       const reply = () => { const ids = zs[side] ?? [], b = new Uint8Array(4 + ids.length * 2); b.set(ids, 4); b.set(ids, 4 + ids.length); return codec.decode(b); };
       if (bytes[0] === 0) return codec.decode(new TextEncoder().encode(JSON.stringify({model: name, central: definition.halves.find(h => h.role === 'central')?.id ?? 'right',
-        left: halves[0].map(s => ({label: s.label, modes})), right: halves[1].map(s => ({label: s.label, modes}))})));
+        left: halves[0].map(s => ({label: s.label, modes: modes.filter(([id]) => id === 0 || id === pick(s.defaultType ?? 'encoder-v'))})),
+        right: halves[1].map(s => ({label: s.label, modes: modes.filter(([id]) => id === 0 || id === pick(s.defaultType ?? 'trackball'))}))})));
       if (bytes[0] === 2) zs[side] = [...bytes.slice(2)];
       return reply();
     },
@@ -160,5 +174,5 @@ export function mockSession(definition: KeyboardDefinition): StudioSession {
     onLock: () => () => {},
     onClose: () => () => {},
     async close() {},
-  } as unknown as StudioSession;
+  } as unknown as StudioSession & {lismPointer?: DemoLisMPointer};
 }

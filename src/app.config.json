@@ -1,31 +1,19 @@
 {
- "name": "4mple Keeb Studio",
- "catch": "ブラウザから、キーボードを自分好みに。",
- "lead": "4mple Lab のキーボードのキーマップ・コンボ・モジュールなどを、ファームウェアを書き換えずに変えられます。",
- "base": "/",
- "url": "https://4mple-keeb-studio.pages.dev/",
- "links": [
-  {
-   "label": "キーボード本体の使い方",
-   "url": "https://4mplelab.github.io/"
-  },
-  {
-   "label": "製品ページ",
-   "url": "https://shop.4mple-lab.com/"
-  },
-  {
-   "label": "押したキーを表示するなら Chirakey",
-   "url": "https://github.com/4mplelab/chirakey"
-  }
- ],
- "social": [
-  {
-   "kind": "github",
-   "url": "https://github.com/4mplelab/keeb-studio"
-  },
-  {
-   "kind": "x",
-   "url": "https://x.com/4mple_"
-  }
- ]
+  "name": "LisM 配置",
+  "catch": "在浏览器或手机上配置 LisM。",
+  "lead": "为 Home、Work 接收器和独立模式右手配置键位、组合键与模块。",
+  "base": "/",
+  "url": "",
+  "links": [
+    {
+      "label": "项目源码与说明",
+      "url": "https://github.com/LinusJun/zmk-config-LisM"
+    }
+  ],
+  "social": [
+    {
+      "kind": "github",
+      "url": "https://github.com/LinusJun/keeb-studio"
+    }
+  ]
 }

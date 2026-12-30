@@ -29,6 +29,8 @@ interface Props {
   kinds?: Map<number, 'macro' | 'tapdance'>;
   /** Halves always side by side, however narrow (a small picture, not for tapping keys). */
   sideBySide?: boolean;
+  /** One half only (a half's own picture): one case around all its keys, not split at the middle. */
+  single?: boolean;
   /** Keys that are not in the case (side touch): drawn outside it, the case drawn around the others only. */
   outside?: Set<number>;
 }
@@ -36,7 +38,7 @@ export interface Tile {id: string; position: number; label: string; icon: string
   /** Drawn faint and not clickable (its module is not there: no trackpad settings on the keyboard). */ disabled?: boolean}
 /** The box the keyboard is drawn in: the same size and place on every page that shows it (keymap, combos, macros). */
 /** The frame of keys outside the case (side touch), also used by the legend under the keymap. */
-export const OUTSIDE_COLOR = '#2B8FA3';
+export const OUTSIDE_COLOR = 'var(--outside-text)'; // 設定 → 凡例の色
 /** A key whose behavior the firmware does not have: amber (a warning, not an error). */
 const UNKNOWN_COLOR = '#D9930D';
 export const KEYBOARD_AREA = 'mx-auto w-full max-w-[var(--keyboard-width,1120px)] px-2 py-3'; // size: 外見 → キーボードの大きさ
@@ -51,7 +53,7 @@ export const EDIT_KEYBOARD_AREA = `${KEYBOARD_AREA} lg:[--keyboard-height:var(--
 const HALF_GAP = 90;
 
 /** The keymap of one layer, drawn with Keebline's key SVG. */
-export function KeymapView({snapshot, layer, hidden, selected, decorations, onSelect, onSelectedRect, tiles, selectedTile, onTile, marked, colors, combos, kinds, outside, sideBySide}: Props) {
+export function KeymapView({snapshot, layer, hidden, selected, decorations, onSelect, onSelectedRect, tiles, selectedTile, onTile, marked, colors, combos, kinds, outside, sideBySide, single}: Props) {
   const svg = useRef<SVGSVGElement>(null);
   // Ids of this drawing's gradients and filter (several drawings can be on a page).
   const uid = useId().replace(/:/g, '');
@@ -79,7 +81,7 @@ export function KeymapView({snapshot, layer, hidden, selected, decorations, onSe
       if (colors?.caps) { style.keyFill = colors.caps; style.tap = {...style.tap, color: textOn(colors.caps)}; }
       // Free areas (trackpads) move with their half like the keys do, so they go through spread() too.
       const areas = (tiles ?? []).filter(t => t.box).map((t, i) => ({position: -1 - i, ...t.box!, r: 0, rx: 0, ry: 0}));
-      const all = spread([...snapshot.keys, ...areas], stacked), layout = all.slice(0, snapshot.keys.length), moved = all.slice(snapshot.keys.length);
+      const all = single ? [...snapshot.keys, ...areas] : spread([...snapshot.keys, ...areas], stacked), layout = all.slice(0, snapshot.keys.length), moved = all.slice(snapshot.keys.length);
       const keys = layout.filter(k => !hidden?.has(k.position));
       let a = 0;
       const tileBoxes = (tiles ?? []).flatMap(t => {
@@ -90,7 +92,9 @@ export function KeymapView({snapshot, layer, hidden, selected, decorations, onSe
         ...(decorations ?? []).map(d => ({position: -1, x: d.cx - d.w / 2, y: d.cy - d.h / 2, width: d.w, height: d.h, r: 0, rx: 0, ry: 0}))], CASE_MARGIN + 6);
       root.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
       root.replaceChildren(texture(uid));
-      for (const c of cases(keys.filter(k => !outside?.has(k.position)), tileBoxes, stacked)) root.append(...caseRect(c, colors?.case, uid));
+      const inCase = keys.filter(k => !outside?.has(k.position));
+      const caseBoxes = single ? [bounds([...inCase, ...tileBoxes.map(b => ({position: -1, x: b.x, y: b.y, width: b.w, height: b.h, r: 0, rx: 0, ry: 0}))], CASE_MARGIN)] : cases(inCase, tileBoxes, stacked);
+      for (const c of caseBoxes) root.append(...caseRect(c, colors?.case, uid));
       // Another layer: the drawing fades in (not on every redraw).
       if (shownLayer.current !== null && shownLayer.current !== layer && !lessMotion())
         root.animate([{opacity: 0.15}, {opacity: 1}], {duration: 300, easing: 'ease-out'});
@@ -181,7 +185,7 @@ export function KeymapView({snapshot, layer, hidden, selected, decorations, onSe
     return () => { dark.removeEventListener('change', draw); window.removeEventListener('theme-change', draw); resize.disconnect(); window.removeEventListener('scroll', place, true); };
     // combos / marked / colors are compared by content: callers build them on each render, and redrawing
     // reports the selected key's place, which re-renders the caller (an endless loop otherwise).
-  }, [snapshot, layer, hidden, selected, decorations, onSelect, tiles, selectedTile, onTile, markedKey, colorsKey, combosKey, kindsKey, stacked, outside]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snapshot, layer, hidden, selected, decorations, onSelect, tiles, selectedTile, onTile, markedKey, colorsKey, combosKey, kindsKey, stacked, outside, single]); // eslint-disable-line react-hooks/exhaustive-deps
   // The width sets the size (it follows the window); the height follows the drawing, up to a limit (none when stacked).
   // overflow visible: the case's soft shadow reaches a little past the drawing's box.
   return <svg ref={svg} className={`block h-auto w-full overflow-visible ${stacked ? '' : 'max-h-[var(--keyboard-height,min(44vh,400px))]'}`} role="img" aria-label={t('キーマップ')} data-layer={layer} />;
@@ -190,14 +194,14 @@ export function KeymapView({snapshot, layer, hidden, selected, decorations, onSe
 const NS = 'http://www.w3.org/2000/svg';
 const CASE_MARGIN = 22;
 
-/** A combo's output as a small purple label at the middle of its keys. */
+/** A combo's output as a small label (in the combo colour) at the middle of its keys. */
 function comboMark(keys: Key[], label: string, fill: string, id: number): SVGGElement {
   const cx = keys.reduce((s, k) => s + k.x + k.width / 2, 0) / keys.length, cy = keys.reduce((s, k) => s + k.y + k.height / 2, 0) / keys.length;
   const w = Math.max(30, 12 + label.length * 13), g = document.createElementNS(NS, 'g');
   const r = document.createElementNS(NS, 'rect');
-  Object.entries({x: cx - w / 2, y: cy - 15, width: w, height: 30, rx: 7, fill, stroke: '#5B4BB7', 'stroke-width': 2.5}).forEach(([k, v]) => r.setAttribute(k, String(v)));
+  Object.entries({x: cx - w / 2, y: cy - 15, width: w, height: 30, rx: 7, fill, stroke: 'var(--combo-text)', 'stroke-width': 2.5}).forEach(([k, v]) => r.setAttribute(k, String(v)));
   const text = document.createElementNS(NS, 'text');
-  Object.entries({x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: '#5B4BB7'}).forEach(([k, v]) => text.setAttribute(k, String(v)));
+  Object.entries({x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: 'var(--combo-text)'}).forEach(([k, v]) => text.setAttribute(k, String(v)));
   text.textContent = label;
   g.append(r, text); g.style.pointerEvents = 'none';
   g.dataset.comboTag = String(id); g.classList.add('combo-mark');
@@ -206,11 +210,12 @@ function comboMark(keys: Key[], label: string, fill: string, id: number): SVGGEl
 
 /** The marks of keys that run a macro or a tap dance, also used by the legend under the keymap. */
 export const KIND_MARK = {macro: '▶', tapdance: '⋯'} as const;
-export const KIND_COLOR = '#C27A12';
+/** Their colours (設定 → 凡例の色). */
+export const KIND_COLOR = {macro: 'var(--macro-text)', tapdance: 'var(--tapdance-text)'} as const;
 
 function kindMark(key: Key, kind: 'macro' | 'tapdance', padding: number): SVGTextElement {
   const t = document.createElementNS(NS, 'text');
-  Object.entries({x: key.x + padding + 9, y: key.y + padding + 19, 'font-size': kind === 'macro' ? 16 : 24, 'font-weight': 700, fill: KIND_COLOR,
+  Object.entries({x: key.x + padding + 9, y: key.y + padding + 19, 'font-size': kind === 'macro' ? 16 : 24, 'font-weight': 700, fill: KIND_COLOR[kind],
     transform: `rotate(${key.r / 100} ${key.rx} ${key.ry})`}).forEach(([k, v]) => t.setAttribute(k, String(v)));
   t.textContent = KIND_MARK[kind]; t.style.pointerEvents = 'none';
   return t;

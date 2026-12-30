@@ -163,8 +163,7 @@ export function UnlockMap({keys, hold, press}: {keys: Key[]; hold: number[]; pre
           return (
             <rect key={k.position} x={k.x + 4} y={k.y + 4} width={k.width - 8} height={k.height - 8} rx={8}
               transform={k.r ? `rotate(${k.r / 100} ${k.rx} ${k.ry})` : undefined}
-              className={on ? 'motion-safe:animate-pulse' : ''}
-              fill={on ? 'var(--accent)' : 'var(--key-fill)'} stroke={on ? 'var(--accent)' : held ? 'var(--text)' : 'var(--key-stroke)'} strokeWidth={held ? 9 : 4} />
+              fill={on ? '#ed564d' : 'var(--key-fill)'} stroke={on ? '#ed564d' : held ? 'var(--text)' : 'var(--key-stroke)'} strokeWidth={held ? 9 : 4} />
           );
         })}
       </svg>

@@ -1,5 +1,6 @@
 import {useEffect} from 'react';
 import {t} from '../lib/i18n';
+import {ReleaseInfo} from './ReleaseInfo';
 import {helpPages} from '../help/pages';
 import {applyTheme, type Appearance} from '../lib/appearance';
 import {ExternalIcon} from './ExternalIcon';
@@ -50,7 +51,7 @@ export function HelpPage() {
     <div className="flex min-h-full flex-col">
       <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-panel/85 px-5 backdrop-blur-md sm:px-8">
         <a href={import.meta.env.BASE_URL} className="flex items-center gap-3">
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={28} height={28} className="size-7" />
+          <img src={`${import.meta.env.BASE_URL}lism-r11.png`} alt="" width={28} height={28} className="size-7" />
           <span className="text-[17px] font-bold">{app.name}</span>
         </a>
         <a href={href('start')} className="border-l border-line pl-3 text-[15px] font-bold text-text">{t('使い方')}</a>
@@ -76,6 +77,7 @@ export function HelpPage() {
             <h1 className="text-[24px] leading-tight font-bold tracking-[-0.01em]">{page.title}</h1>
             <p className="text-[13px] leading-relaxed text-muted">{page.lead}</p>
           </div>
+          <div className="flex"><ReleaseInfo /></div>
           {page.sections.map(s => (
             <section key={s.id} id={s.id} className="flex scroll-mt-20 flex-col gap-3 text-[13px] leading-[1.8] [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-text">
               <h2 className="text-[17px] font-bold">{s.title}</h2>

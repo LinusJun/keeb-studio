@@ -1,4 +1,6 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {LisMSequence} from './LisMSequence';
+import type {AdvancedProps} from './LisMAdvanced';
 import {GlyphText} from './GlyphText';
 import {createPortal} from 'react-dom';
 import type {Snapshot} from '@4mplelab/keebline';
@@ -23,6 +25,7 @@ import {Tip} from './ui/tooltip';
 import {history, undoable} from '../lib/history';
 
 interface Props {
+  lism?: boolean; advanced?:AdvancedProps; onBusyChange?: (busy:boolean)=>void;
   snapshot: Snapshot; hidden: Set<number>; layers: {id: number; name: string}[]; behaviors: ZmkBehavior[]; notation: Notation;
   runtime: Runtime; demo: boolean; locked: boolean;
   /** The window is tall enough: only what is under the tabs scrolls. */
@@ -53,7 +56,7 @@ export function ComboPage(p: Props) {
   const [want, setWant] = useState<Want['want']>(null);
   useEffect(() => { if (!p.open) return; setTab(p.open.tab); setWant({pick: p.open.pick, layer: p.open.layer}); p.onOpened?.(); }, [p.open]); // eslint-disable-line react-hooks/exhaustive-deps
   const wanted = useCallback(() => setWant(null), []);
-  const blocked = p.demo ? t('デモでは使えません。キーボードにつなぐと、コンボ・マクロ・タップダンスを作れます。')
+  const blocked = p.demo && !p.advanced ? t('デモでは使えません。キーボードにつなぐと、コンボ・マクロ・タップダンスを作れます。')
     : p.locked ? t('変えるには、キーボード側で Studio のロックを解除してください。') : null;
   return (
     // The keyboard (Stage, from each tab) is drawn right under the title, where the keymap page has it: each
@@ -74,6 +77,7 @@ export function ComboPage(p: Props) {
       <div className={`flex flex-col gap-5 ${p.pinned ? '-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-8' : ''}`}>
         {blocked ? <><Stage {...p} hint={blocked} /><p className="text-sm text-muted">{blocked}</p></>
           : tab === 'combo' ? <Combos {...p} onCount={n => count('combo', n)} />
+          : p.advanced ? <CustomSequence key={tab} {...p} advanced={p.advanced} dance={tab==='tapdance'} want={want} onWanted={wanted} onCount={n=>count(tab,n)}/>
           : tab === 'macro' ? <Macros {...p} onCount={n => count('macro', n)} want={want} onWanted={wanted} />
           : <TapDances {...p} onCount={n => count('tapdance', n)} want={want} onWanted={wanted} />}
       </div>
@@ -90,13 +94,14 @@ function Combos(p: Props & {onCount: (n: number) => void}) {
   const [pick, setPick] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(()=>{ if(busy){p.onBusyChange?.(true);return ()=>p.onBusyChange?.(false);} },[busy,p.onBusyChange]);
   const [viewLayer, setViewLayer] = useState(0);
   // What the keyboard has now, per combo (the list on screen can hold one being made, not sent yet).
   const onKeyboard = useRef(new Map<number, Combo>());
   const load = useCallback(async () => {
     if (!client) return;
     try {
-      const read = await p.runtime.cached('combo:all', async () => { const settings = await readComboSettings(client); return {settings, list: await readCombos(client, settings.maxCombo)}; });
+      const read = await p.runtime.cached('combo:all', async () => { const settings = await readComboSettings(client); return {settings, list: await readCombos(client, settings.maxCombo, settings.perComboOnly)}; });
       onKeyboard.current = new Map(read.list.map(c => [c.index, c])); setState(read); setError('');
     }
     catch (e) { setError((e as Error).message); }
@@ -106,54 +111,65 @@ function Combos(p: Props & {onCount: (n: number) => void}) {
   if (!client) return <><Stage {...p} /><Unsupported what={t('コンボ')} module="runtime-combo" /></>;
   if (!state) return <><Stage {...p} /><p className="text-sm text-muted">{error || t('読み込んでいます…')}</p></>;
   const current = state.list.find(c => c.index === pick) ?? null;
+  const perCombo = !!state.settings.perComboOnly;
   const free = state.settings.maxCombo - state.list.length;
-  const tap = (pos: number) => p.snapshot.layers[0]?.legends?.[pos]?.tap ?? p.snapshot.layers[0]?.labels[pos] ?? String(pos);
+  const tap = (pos: number) => p.snapshot.layers[viewLayer]?.legends?.[pos]?.tap ?? p.snapshot.layers[viewLayer]?.labels[pos] ?? String(pos);
   /** Plain text (Esc rather than its icon), for the list's sentences and tooltips. */
-  const tapText = (pos: number) => { const l = p.snapshot.layers[0], g = l?.legends?.[pos]; return (g as {title?: string} | undefined)?.title || (g?.tap && !g.tap.includes('$$') ? g.tap : l?.labels[pos]) || String(pos); };
+  const tapText = (pos: number) => { const l = p.snapshot.layers[viewLayer], g = l?.legends?.[pos]; return (g as {title?: string} | undefined)?.title || (g?.tap && !g.tap.includes('$$') ? g.tap : l?.labels[pos]) || String(pos); };
   // 元に戻す・やり直す: write a combo back (null: remove it), then the pages read again.
   const applyCombo = (index: number) => async (c: Combo | null) => {
-    if (c) await writeCombo(client, c); else await deleteCombo(client, index);
+    if (c) await writeCombo(client, c, perCombo); else await deleteCombo(client, index);
     p.runtime.change('combo', String(index), onKeyboard.current.get(index) ?? null, c);
     if (c) onKeyboard.current.set(index, c); else onKeyboard.current.delete(index);
     p.runtime.reload();
   };
   const update = async (next: Combo) => {
+    if (busy) return;
+    const previous = state.list.find(c => c.index === next.index);
+    const conflict = duplicateOf(next, state.list);
+    if (perCombo && conflict && next.keys.length >= 2) { setError(conflict); return; }
+    setError('');
     setState(s => s && {...s, list: s.list.map(c => (c.index === next.index ? next : c))});
     if (comboProblems(next, state.list).some(x => x !== duplicateOf(next, state.list))) return; // incomplete: kept on screen until it can work
     setBusy(true);
     const was = onKeyboard.current.get(next.index) ?? null;
-    try { await writeCombo(client, next); p.runtime.change('combo', String(next.index), was, next); onKeyboard.current.set(next.index, next); undoable(applyCombo(next.index), was, next); setError(''); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    try { await writeCombo(client, next, perCombo); p.runtime.change('combo', String(next.index), was, next); onKeyboard.current.set(next.index, next); undoable(applyCombo(next.index), was, next); setError(''); } catch (e) {
+      if (previous) setState(s => s && {...s, list:s.list.map(c => c.index === next.index ? previous : c)});
+      setError((e as Error).message); } finally { setBusy(false); }
   };
   const add = () => {
     const used = new Set(state.list.map(c => c.index));
     const index = Array.from({length: state.settings.maxCombo}, (_, i) => i).find(i => !used.has(i));
     if (index === undefined) return;
     const kp = p.behaviors.find(b => b.alias === 'kp');
-    const fresh: Combo = {index, name: '', keys: [], binding: {behaviorId: kp?.id ?? 0, param1: 0x70004, param2: 0}, layerMask: 0, enabled: true, timeoutMs: 0, requirePriorIdleMs: 0, slowRelease: 0, source: 3};
+    const fresh: Combo = {index, name: '', keys: [], binding: {behaviorId: kp?.id ?? 0, param1: 0x70004, param2: 0}, layerMask: 0, enabled: true, timeoutMs: perCombo ? 50 : 0, requirePriorIdleMs: perCombo ? -1 : 0, slowRelease: perCombo ? 2 : 0, source: 3};
     setState(s => s && {...s, list: [...s.list, fresh]}); setPick(index);
   };
   const remove = async (c: Combo) => {
+    if (busy) return;
     if (!(await ask.confirm({title: t('このコンボを削除しますか？'), body: t`${describe(c)}\n保存するまでは「破棄」で戻せます。`, ok: t('削除する'), danger: true}))) return;
-    try { if (c.keys.length >= 2) { const was = onKeyboard.current.get(c.index) ?? null; await deleteCombo(client, c.index); p.runtime.change('combo', String(c.index), was, null); onKeyboard.current.delete(c.index); undoable(applyCombo(c.index), was, null); } setState(s => s && {...s, list: s.list.filter(x => x.index !== c.index)}); setPick(null); }
-    catch (e) { setError((e as Error).message); }
+    setBusy(true);
+    try { if (onKeyboard.current.has(c.index)) { const was = onKeyboard.current.get(c.index) ?? null; await deleteCombo(client, c.index); p.runtime.change('combo', String(c.index), was, null); onKeyboard.current.delete(c.index); undoable(applyCombo(c.index), was, null); } setState(s => s && {...s, list: s.list.filter(x => x.index !== c.index)}); setPick(null); }
+    catch (e) { setError((e as Error).message); } finally {setBusy(false);}
   };
   const describe = (c: Combo) => t`${c.keys.map(tapText).join(' ＋ ') || t('（キー未選択）')} → ${p.label(c.binding)}`;
   const layerText = (m: number) => (!m ? t('すべて') : p.layers.map((l, i) => ((m >>> l.id) & 1 ? String(i) : '')).filter(Boolean).join(t('・')));
   return (
     <>
       <Stage {...p} layer={viewLayer} onLayer={setViewLayer} marked={current ? new Set(current.keys) : undefined}
-        combos={current ? undefined : state.list.filter(c => c.enabled && c.keys.length >= 2).map(c => ({keys: c.keys, label: p.label(c.binding), full: describe(c)}))}
+        combos={current || !p.layers[viewLayer] ? undefined : state.list.filter(c => c.enabled && c.keys.length >= 2 && (!c.layerMask || (c.layerMask >>> p.layers[viewLayer].id) & 1)).map(c => ({keys: c.keys, label: p.label(c.binding), full: describe(c)}))}
         onSelect={current ? pos => void update({...current, keys: current.keys.includes(pos) ? current.keys.filter(k => k !== pos) : [...current.keys, pos].slice(0, 4)}) : undefined}
         hint={current ? t('図のキーを押して、同時に押すキーを選びます（2〜4 個。もう一度押すと外れます）。') : t('一覧からコンボを選ぶか追加すると、図のキーで組み合わせを選べます。')} />
       <p className="text-help leading-relaxed text-muted">{t('決まったキーを同時に押すと、別のキーになります。')}<br />{t('一覧から選ぶか、追加します。')}</p>
       {error && <p className="text-sm text-accent-text">{error}</p>}
-      <div className="flex flex-wrap items-start gap-6">
+      <div inert={busy} aria-busy={busy} className="flex flex-wrap items-start gap-6">
         <List>
           {state.list.map(c => (
             <Row key={c.index} on={c.index === pick} onClick={() => setPick(c.index)}>
               <span className="flex gap-1">{c.keys.map(k => <Cap key={k}><GlyphText text={tap(k)} /></Cap>)}</span>
               <span className="text-[#9A9A9A]">→</span>
               <Cap accent>{p.label(c.binding)}</Cap>
+              {perCombo && !c.enabled && <span className="text-help text-muted">已停用</span>}
               <span className="ml-auto text-help text-muted">{layerText(c.layerMask)}</span>
             </Row>
           ))}
@@ -168,6 +184,7 @@ function Combos(p: Props & {onCount: (n: number) => void}) {
               <h2 className="text-[17px] font-bold">{current.keys.length ? t`${current.keys.map(tap).join(' ＋ ')} を同時に押す → ${p.label(current.binding)}` : t('新しいコンボ')}</h2>
               {current.name && <span className="text-help text-muted">{current.name}</span>}
             </div>
+            {perCombo && <label className="flex items-center gap-2 text-sm"><Checkbox disabled={busy} checked={current.enabled} onCheckedChange={v => void update({...current, enabled: v === true})}/>启用此组合键</label>}
             <Field label={t('同時に押すキー')}>
               <span className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
                 {current.keys.length ? current.keys.map(k => <Cap key={k}><GlyphText text={tap(k)} /></Cap>) : t('（まだありません）')}
@@ -192,17 +209,17 @@ function Combos(p: Props & {onCount: (n: number) => void}) {
               <summary className="cursor-pointer text-muted">{t('細かい設定（判定時間など）')}</summary>
               <div className="flex flex-col gap-3 pt-3.5 pl-4">
                 <label className="flex flex-wrap items-center gap-2.5">{t('同時とみなす時間')}
-                  <Num value={current.timeoutMs} min={0} max={2000} onCommit={v => void update({...current, timeoutMs: v})} /> ms
-                  <span className="text-help text-muted">{t('（0 で全体の設定：')}{state.settings.timeoutMs} ms）</span></label>
+                  <Num value={current.timeoutMs} min={perCombo ? 5 : 0} max={2000} onCommit={v => void update({...current, timeoutMs: v})} /> ms
+                  {perCombo ? <span className="text-help text-muted">5–2000 ms，仅作用于此组合键</span> : <span className="text-help text-muted">{t('（0 で全体の設定：')}{state.settings.timeoutMs} ms）</span>}</label>
                 <label className="flex flex-wrap items-center gap-2.5">{t('直前に何も押していない時間')}
-                  <Num value={current.requirePriorIdleMs} min={0} max={2000} onCommit={v => void update({...current, requirePriorIdleMs: v})} /> ms
-                  <span className="text-help text-muted">{t('文字を速く打つときの誤判定を防ぐ')}</span></label>
+                  <Num value={current.requirePriorIdleMs} min={perCombo ? -1 : 0} max={2000} onCommit={v => void update({...current, requirePriorIdleMs: v})} /> ms
+                  <span className="text-help text-muted">{perCombo ? '−1 表示不限制，最大 2000 ms' : t('文字を速く打つときの誤判定を防ぐ')}</span></label>
                 <label className="flex items-center gap-2"><Checkbox checked={current.slowRelease === 1}
-                  onCheckedChange={v => void update({...current, slowRelease: v === true ? 1 : 0})} /> {t('キーをすべて離したときに動作を終える（slow release）')}</label>
+                  onCheckedChange={v => void update({...current, slowRelease: v === true ? 1 : perCombo ? 2 : 0})} /> {t('キーをすべて離したときに動作を終える（slow release）')}</label>
               </div>
             </details>
             <div className="flex flex-wrap gap-2.5">
-              <Button onClick={async () => { const name = await ask.prompt({title: t('コンボの名前'), value: current.name, ok: t('名前を付ける'), maxLength: 32}); if (name === null) return; try { await nameCombo(client, current.index, name.slice(0, 32)); { const was = onKeyboard.current.get(current.index) ?? null, now = {...current, name: name.slice(0, 32)}; p.runtime.change('combo', String(current.index), was, now); onKeyboard.current.set(current.index, now); undoable(applyCombo(current.index), was, now); } await load(); } catch (e) { setError((e as Error).message); } }}>{t('名前を付ける')}</Button>
+              <Button onClick={async () => { const name = await ask.prompt({title: t('コンボの名前'), value: current.name, ok: t('名前を付ける'), maxLength: 32}); if (name === null) return; if (perCombo) {await update({...current, name}); return;} try { await nameCombo(client, current.index, name.slice(0, 32)); { const was = onKeyboard.current.get(current.index) ?? null, now = {...current, name: name.slice(0, 32)}; p.runtime.change('combo', String(current.index), was, now); onKeyboard.current.set(current.index, now); undoable(applyCombo(current.index), was, now); } await load(); } catch (e) { setError((e as Error).message); } }}>{t('名前を付ける')}</Button>
               <Button danger onClick={() => void remove(current)}>{t('このコンボを削除')}</Button>
               {busy && <span className="self-center text-help text-muted">{t('送信中…')}</span>}
             </div>
@@ -243,7 +260,7 @@ function Macros(p: Props & {onCount: (n: number) => void} & Want) {
     if (layer < p.layers.length) assign.setLayer(layer);
     p.onWanted();
   }, [state, p.want]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!client) return <><Stage {...p} /><Unsupported what={t('マクロ')} module="runtime-macro" /></>;
+  if (!client) return <><Stage {...p} />{p.lism ? <p className="text-sm text-muted">当前 LisM 固件未开放新建或编辑宏。固件内已有的动作仍按原配置执行。</p> : <Unsupported what={t('マクロ')} module="runtime-macro" />}</>;
   if (!state) return <><Stage {...p} /><p className="text-sm text-muted">{error || t('読み込んでいます…')}</p></>;
   const current = state.macros.find(m => m.slot === pick) ?? null;
   const size = steps ? macroBytes(steps) : 0;
@@ -396,7 +413,7 @@ function TapDances(p: Props & {onCount: (n: number) => void} & Want) {
     if (layer < p.layers.length) assign.setLayer(layer);
     p.onWanted();
   }, [state, p.want]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!client) return <><Stage {...p} /><Unsupported what={t('タップダンス')} module="runtime-tapdance" /></>;
+  if (!client) return <><Stage {...p} />{p.lism ? <p className="text-sm text-muted">当前 LisM 固件未开放多次轻点动作的在线编辑。</p> : <Unsupported what={t('タップダンス')} module="runtime-tapdance" />}</>;
   if (!state) return <><Stage {...p} /><p className="text-sm text-muted">{error || t('読み込んでいます…')}</p></>;
   const current = state.list.find(t => t.index === pick) ?? null;
   const kp = p.behaviors.find(b => b.alias === 'kp');
@@ -644,4 +661,19 @@ function Num({value, min, max, onCommit}: {value: number; min: number; max: numb
   const commit = () => { const v = Math.round(Number(text)); if (!Number.isFinite(v)) { setText(String(value)); return; } const c = Math.min(max, Math.max(min, v)); setText(String(c)); if (c !== value) onCommit(c); };
   return <input type="number" value={text} min={min} max={max} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit(); }}
     className="w-[70px] rounded-md border border-line bg-panel px-2 py-1 text-right" />;
+}
+
+function CustomSequence(p: Props & Want & {advanced:AdvancedProps;dance:boolean;onCount:(n:number)=>void}){
+  const [pick,choose]=useState(0),[names,list]=useState<string[]>([]);
+  const kind=p.dance?'rtd':'rmacro';
+  const behavior=p.behaviors.find(b=>runtimeEntryKind(b)===kind);
+  const assign=useAssign(p,behavior,pick);
+  useEffect(()=>{
+    if(!p.want)return;
+    choose(Math.max(0,Math.min(3,p.want.pick??0)));assign.setLayer(p.want.layer);p.onWanted();
+  },[p.want]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <>
+    <AssignStage {...p} assign={assign} what={p.dance?'多次轻点':'宏'} name={names[pick]||undefined} behavior={behavior}/>
+    <LisMSequence {...p.advanced} dance={p.dance} pick={pick} select={choose} loaded={v=>{list(v);p.onCount(v.filter(Boolean).length);}}/>
+  </>;
 }

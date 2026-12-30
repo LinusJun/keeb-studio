@@ -10,6 +10,7 @@ export interface KeyWrite {layerId: number; position: number; binding: ZmkBindin
  * firmware default back. Keys both modules use keep what the user gave them.
  */
 export function socketKeyWrites(slot: Slot, from: string | null, to: string, layers: RawLayer[], behaviors: ZmkBehavior[]): KeyWrite[] {
+  if (slot.preserveBindings) return [];
   const used = (type: string | null) => new Set(Object.keys(type ? slot.uses[type] ?? {} : {}).map(Number));
   const before = used(from), after = used(to), none = behaviors.find(b => b.alias === 'none');
   const writes: KeyWrite[] = [];

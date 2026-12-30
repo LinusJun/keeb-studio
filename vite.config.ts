@@ -27,7 +27,7 @@ function appMeta(): string {
     ['property', 'og:site_name', app.name],
     ['property', 'og:title', app.name],
     ['property', 'og:description', description],
-    ['property', 'og:locale', 'ja_JP'],
+    ['property', 'og:locale', 'zh_CN'],
     ['name', 'twitter:card', 'summary_large_image'],
   ];
   if (app.url) {

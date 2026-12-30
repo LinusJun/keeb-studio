@@ -16,6 +16,9 @@ const same = (a?: ZmkBinding, b?: ZmkBinding) => !!a && !!b && a.behaviorId === 
  */
 export function useEditor(open: (() => ZmkEditor) | null, generation: number, snapshot: Snapshot | null, setSnapshot: (s: Snapshot) => void, reload: () => Promise<void>) {
   const [editor, setEditor] = useState<ZmkEditor | null>(null);
+  // A new snapshot invalidates the previous editor until its raw layers arrive.
+  const [settled, setSettled] = useState<{open: typeof open; generation: number}>();
+  const refreshing = !!open && !!snapshot && !snapshot.demo && (settled?.generation !== generation || settled?.open !== open);
   const [behaviors, setBehaviors] = useState<ZmkBehavior[]>([]);
   const [layers, setLayersState] = useState<RawLayer[]>([]);
   const [saved, setSaved] = useState<RawLayer[]>([]);
@@ -30,9 +33,16 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
   const setLayers = (next: RawLayer[]) => { layersRef.current = next; setLayersState(next); };
   const show = (next: Snapshot) => { snap.current = next; setSnapshot(next); };
   const queue = useRef<Promise<void>>(Promise.resolve());
+  // Invalidate queued work synchronously on a device or generation change.
+  const session = useRef({open,generation});
+  if (session.current.open!==open || session.current.generation!==generation) session.current={open,generation};
+  const owner=session.current;
+  const valid=()=>session.current===owner;
+  const guard=()=>{ if(!valid()) throw Error('连接已更换，已停止旧会话的编辑'); };
 
   useEffect(() => {
-    if (!open || !snapshot || snapshot.demo) { setEditor(null); setLayers([]); setSaved([]); return; }
+    setBusy(false);
+    if (!open || !snapshot || snapshot.demo) { setSettled(undefined); setEditor(null); setLayers([]); setSaved([]); return; }
     let live = true;
     (async () => {
       try {
@@ -43,6 +53,7 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
         setDirtyAtLoad(unsaved); setError('');
         history.clear();
       } catch (err) { if (live) { setEditor(null); setError((err as Error).message); } }
+      finally { if (live) setSettled({open, generation}); }
     })();
     return () => { live = false; };
   }, [open, generation]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -51,14 +62,15 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
   /** Resolves true when the task succeeded (its error is shown otherwise). */
   const run = useCallback((task: () => Promise<void>) => {
     const next = queue.current.then(async () => {
+      if(!valid())return false;
       setBusy(true); setError('');
-      try { await task(); return true; } catch (err) { setError((err as Error).message); return false; } finally { setBusy(false); }
+      try { await task(); return valid(); } catch (err) { if(valid()) setError((err as Error).message); return false; } finally { if(valid())setBusy(false); }
     });
     queue.current = next.then(() => undefined);
     return next;
-  }, []);
+  }, [owner]);
   // Undo and redo go through the same queue as the edits.
-  const record = (step: Step) => history.record({undo: () => run(step.undo as () => Promise<void>), redo: () => run(step.redo as () => Promise<void>)});
+  const record = (step: Step) => valid() && history.record({undo: () => run(step.undo as () => Promise<void>), redo: () => run(step.redo as () => Promise<void>)});
 
   const shownLayer = async (l: RawLayer) => {
     const described = await Promise.all(l.bindings.map(b => editor!.describe(b)));
@@ -67,8 +79,8 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
 
   const write = async (layerId: number, position: number, binding: ZmkBinding) => {
     if (!editor || !snap.current) return;
-    await editor.setBinding(layerId, position, binding);
-    const {label, legend} = await editor.describe(binding);
+    guard();await editor.setBinding(layerId, position, binding);
+    guard();const {label, legend} = await editor.describe(binding);guard();
     setLayers(layersRef.current.map(l => l.id === layerId ? {...l, bindings: l.bindings.map((b, i) => i === position ? binding : b)} : l));
     const now = snap.current;
     show({...now, layers: now.layers.map(l => l.id !== layerId ? l : {
@@ -101,7 +113,7 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
   const doRemove = async (index: number) => { await editor!.removeLayer(index); dropLayer(index); };
   const doRestore = async (id: number, index: number) => { await insertLayer(index, await editor!.restoreLayer(id, index)); };
   const doMove = async (from: number, to: number) => { reorder(await editor!.moveLayer(from, to)); };
-  const doRename = async (id: number, name: string) => { await editor!.renameLayer(id, name); named(id, name); };
+  const doRename = async (id: number, name: string) => { await editor!.renameLayer(id, name); guard();named(id, name); };
 
   const addLayer = () => run(async () => {
     if (!editor) return;
@@ -148,8 +160,9 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
     for (const w of todo) await write(w.layerId, w.position, w.binding);
     record({undo: async () => { for (const w of back) await write(w.layerId, w.position, w.binding); }, redo: async () => { for (const w of todo) await write(w.layerId, w.position, w.binding); }});
   });
-  const save = () => run(async () => {
-    await editor?.save(); setDirtyAtLoad(false); setSaved(layersRef.current); history.clear();
+  const confirmSaved = () => {if(!valid())return;setDirtyAtLoad(false);setSaved(layersRef.current);history.clear();};
+  const save = (commit=true) => run(async () => {
+    await editor?.save(); if(commit)confirmSaved();
   });
 
   /** Key differences from what the keyboard had when this screen read it (or last saved). */
@@ -168,11 +181,11 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
   /** Only the changed keys are put back on screen; a full re-read if layers changed or the keyboard had changes this screen did not make. */
   const discard = () => run(async () => {
     if (!editor) return;
-    await editor.discard(); history.clear();
+    await editor.discard();guard(); history.clear();
     if (dirtyAtLoad || layerChanges.length) { await reload(); return; }
     const reverted = changes, s = snap.current;
     if (s) {
-      const legends = await Promise.all(reverted.map(c => editor.describe(c.before)));
+      const legends = await Promise.all(reverted.map(c => editor.describe(c.before)));guard();
       show({...s, layers: s.layers.map(l => {
         const mine = reverted.map((c, i) => [c, legends[i]] as const).filter(([c]) => c.layerId === l.id);
         if (!mine.length) return l;
@@ -185,13 +198,13 @@ export function useEditor(open: (() => ZmkEditor) | null, generation: number, sn
   });
 
   return {
-    ready: !!editor, behaviors, layers, busy, error, changes, layerChanges, limits,
+    ready: !!editor, refreshing, behaviors, layers, busy, error, changes, layerChanges, limits,
     // What differs from the saved keymap, not whether anything was touched: changing a key and changing it back
     // is nothing to save. (Changes the keyboard already had when read are not visible here, so they count.)
     unsaved: dirtyAtLoad || changes.length > 0 || layerChanges.length > 0,
     /** The keyboard said it had unsaved changes when the keymap was read: changes this screen cannot list. */
     fromKeyboard: dirtyAtLoad,
-    apply, applyMany, save, discard, addLayer, removeLayer, moveLayer, renameLayer,
+    apply, applyMany, save, confirmSaved, discard, addLayer, removeLayer, moveLayer, renameLayer,
     describe: (b: ZmkBinding) => editor!.describe(b),
     bindingAt: (layerId: number, position: number) => layers.find(l => l.id === layerId)?.bindings[position],
   };

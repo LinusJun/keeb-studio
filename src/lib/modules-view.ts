@@ -30,15 +30,17 @@ export const moduleName = (definition: KeyboardDefinition | undefined, type: str
 export function socketView(definition: KeyboardDefinition | undefined, keys: Key[], sockets: SocketState[], device: string) {
   const hidden = new Set<number>(), roles = new Map<number, string>(), tiles: {id: string; position: number; type: string}[] = [], grow = new Set<number>();
   if (!definition) return {hidden, roles, tiles, grow, decorations: [] as Decoration[]};
+  if (definition.bodyKeyCount !== undefined) for (let i = definition.bodyKeyCount; i < keys.length; ++i) hidden.add(i);
   for (const {slot, type} of sockets) {
     if (!type) continue;
     for (const [p, role] of Object.entries(slot.uses[type] ?? {})) roles.set(Number(p), `${t(slot.label)}・${t(role)}`);
-    if (!keys[slot.position]) continue;
+    if (!keys[slot.position] || slot.external) continue;
     // A key switch module is just a key: its key stays as it is, drawn like the others (no tile).
     for (const p of slot.positions) if (!(type === 'switch' && p === slot.position)) hidden.add(p);
     if (type !== 'none' && type !== 'switch') tiles.push({id: slot.id, position: slot.position, type});
     if (type === 'switch') grow.add(slot.position); // drawn 1U like the other keys (the socket key is smaller)
-    if (type === 'trackball') {
+    // Disabling a fixed LisM module gates its input; the fitted ball still covers the key.
+    if (type === 'trackball' || (slot.preserveBindings && slot.defaultType === 'trackball')) {
       const removes = slot.ballRemoves?.[String(ballSize(definition, device, slot.half))];
       if (removes !== undefined) hidden.add(removes);
     }

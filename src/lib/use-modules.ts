@@ -22,9 +22,16 @@ export function useModules(open: (() => ZeroShift | null) | null, generation: nu
       try {
         const z = open();
         if (!z) return;
-        const left = await z.read('left');
-        const right = await z.read('right');
-        if (live) setState({left, right});
+        const partial: {left?:Side; right?:Side} = {};
+        const errors: string[] = [];
+        // One request at a time. No late response may replace a new session.
+        for (const side of ['left','right'] as const) {
+          if (!live) return;
+          try { partial[side] = await z.read(side); }
+          catch(e) { errors.push((side==='left'?'左手':'右手')+' · '+(e as Error).message); }
+          if (live && partial[side]) setState({...partial});
+        }
+        if(live) {setState(Object.keys(partial).length?partial:null);setError(errors.join(' / '));}
       } catch (e) { if (live) setError((e as Error).message); }
     })();
     return () => { live = false; };

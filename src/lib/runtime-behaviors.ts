@@ -15,7 +15,7 @@ export interface Combo {
   index: number; name: string; keys: number[]; binding: ZmkBinding; layerMask: number; enabled: boolean;
   timeoutMs: number; requirePriorIdleMs: number; slowRelease: 0 | 1 | 2; source: number;
 }
-export interface ComboSettings {timeoutMs: number; slowRelease: boolean; maxCombo: number; requirePriorIdleMs: number}
+export interface ComboSettings {perComboOnly?: boolean; timeoutMs: number; slowRelease: boolean; maxCombo: number; requirePriorIdleMs: number}
 
 export async function readComboSettings(c: SettingsClient): Promise<ComboSettings> {
   const r = await c.call({getGlobalSettings: {}});
@@ -26,10 +26,16 @@ export async function readComboSettings(c: SettingsClient): Promise<ComboSetting
  * Every combo, one by one: ListCombos answers at most 16 and runtime-combo d9490e7 writes past its
  * reply when more exist, so it is never used.
  */
-export async function readCombos(c: SettingsClient, max: number): Promise<Combo[]> {
+export async function readCombos(c: SettingsClient, max: number, perComboOnly = false): Promise<Combo[]> {
   const list: Combo[] = [];
   const from = (x: Record<string, any>): Combo => ({index: x.index, name: x.name, keys: x.keyPositions, binding: b(x.behavior), layerMask: x.layerMask, enabled: x.enabled,
     timeoutMs: x.timeoutMs, requirePriorIdleMs: x.requirePriorIdleMs, slowRelease: x.slowReleaseOverride, source: x.source});
+  // LisM enumerates the local configuration image. Disabled slots are user data, not tombstones.
+  if (perComboOnly) {
+    const entries = (await c.call({listCombos: {}})).value?.combos;
+    if (!Array.isArray(entries)) throw Error('组合键列表不完整，请重新读取');
+    return entries.filter(x => x.source && x.keyPositions.length).map(from);
+  }
   // Up to 16 combos fit in ListCombos' reply, so one call is enough (and safe) then.
   // A deleted combo stays on the keyboard as a disabled slot (so a default combo of the keymap stays off), not
   // as an empty one: it is not listed, and its slot is free for a new combo.
@@ -45,8 +51,8 @@ export async function readCombos(c: SettingsClient, max: number): Promise<Combo[
   return list;
 }
 
-export async function writeCombo(c: SettingsClient, x: Combo) {
-  await c.call({setCombo: {index: x.index, keyPositions: x.keys, behavior: wire(x.binding), layerMask: x.layerMask >>> 0, enabled: x.enabled,
+export async function writeCombo(c: SettingsClient, x: Combo, includeName = false) {
+  await c.call({setCombo: {index: x.index, ...(includeName ? {name: x.name} : {}), keyPositions: x.keys, behavior: wire(x.binding), layerMask: x.layerMask >>> 0, enabled: x.enabled,
     persist: false, timeoutMs: x.timeoutMs, requirePriorIdleMs: x.requirePriorIdleMs, slowReleaseOverride: x.slowRelease}});
 }
 export const nameCombo = (c: SettingsClient, index: number, name: string) => c.call({setComboName: {index, name, persist: false}});
@@ -67,7 +73,8 @@ export function comboProblems(x: Combo, all: Combo[], maxKeys = 4): string[] {
 
 /** The message for another combo with the same keys on a shared layer (allowed to send, but warned). */
 export function duplicateOf(x: Combo, all: Combo[]): string | null {
-  const same = all.find(o => o.index !== x.index && o.keys.length === x.keys.length && o.keys.every(k => x.keys.includes(k)) && (o.layerMask & x.layerMask || !o.layerMask || !x.layerMask));
+  if (x.enabled === false) return null;
+  const same = all.find(o => o.enabled !== false && o.index !== x.index && o.keys.length === x.keys.length && o.keys.every(k => x.keys.includes(k)) && (o.layerMask & x.layerMask || !o.layerMask || !x.layerMask));
   return same ? t`同じキーの組み合わせのコンボがほかにあります（${same.name || t`コンボ ${same.index}`}）` : null;
 }
 
@@ -197,4 +204,4 @@ export const resetHoldTap = async (c: SettingsClient, name: string) => holdTaps(
 
 /** Which behavior a key uses for runtime tap dances / macros (&rtd / &rmacro). The firmware may report only its name. */
 export const runtimeEntryKind = (b: {alias?: string; name: string} | undefined): 'rtd' | 'rmacro' | null =>
-  !b ? null : b.alias === 'rtd' || (/tap.?dance/i.test(b.name) && /runtime/i.test(b.name)) ? 'rtd' : b.alias === 'rmacro' || /runtime.?macro/i.test(b.name) ? 'rmacro' : null;
+  !b ? null : b.alias === 'rtd' || (/tap.?dance/i.test(b.name) && /runtime|LisM/i.test(b.name)) ? 'rtd' : b.alias === 'rmacro' || /(?:runtime|LisM).?macro/i.test(b.name) ? 'rmacro' : null;

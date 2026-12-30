@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import keyboard from '../src/keyboards/lism/keyboard.json' with {type:'json'};
+import demo from '../src/keyboards/lism/demo.json' with {type:'json'};
+import type {KeyboardDefinition} from '../src/lib/definitions.ts';
+import {openLisMDemo} from '../src/lib/mock-lism.ts';
+import {lismController} from '../src/lib/lism-session.ts';
+import {parseAxis,axisText} from '../src/lib/lism-pointer.ts';
+import {offsets as O,R7_BYTES} from '../src/lib/lism-model.ts';
+const home=async()=>lismController(await openLisMDemo({...keyboard,demo} as KeyboardDefinition))!;
+test('X/Y decimal, rational and malformed inputs',()=>{
+  assert.deepEqual(parseAxis('1.83'),[183,100]);assert.deepEqual(parseAxis('1,83'),[183,100]);
+  assert.deepEqual(parseAxis('1.00'),[1,1]);assert.deepEqual(parseAxis('366/200'),[183,100]);
+  assert.deepEqual(parseAxis('0.125'),[1,8]);assert.equal(axisText(1,3),'1/3');
+  for(const bad of ['.','0','1/0','1e2','NaN','-1','1/1001','0.0001','1.23.4'])assert.throws(()=>parseAxis(bad));
+});
+test('R7 unified 3/2 becomes 3/2 on each axis, exact 183/100 survives backup, CPI edits and discard',async()=>{
+  const c=await home(),backup=await c.export(),old=Uint8Array.from(backup.model.slice(0,R7_BYTES));
+  const v=new DataView(old.buffer);v.setUint16(4,1,true);v.setUint32(8,R7_BYTES,true);
+  v.setUint16(O.numerator,3,true);v.setUint16(O.denominator,2,true);
+  await c.import({...backup,schema:1,model:[...old]});
+  assert.deepEqual(await c.pointer(),{numerator:3,denominator:2,yNumerator:3,yDenominator:2,scroll:16,snap:true});
+  const side={numerator:1,denominator:1,yNumerator:183,yDenominator:100,scroll:16,snap:true};
+  await c.setPointer(side);await c.updateAdvanced({cpi:1216,brightness:45});await c.save();
+  assert.deepEqual(await c.pointer(),side);
+  await c.setPointer({...side,numerator:2});await c.discard();assert.deepEqual(await c.pointer(),side);
+  const d=await home();await d.import(await c.export());
+  assert.deepEqual(await d.pointer(),side);assert.equal((await d.advanced()).cpi,1216);
+  await assert.rejects(d.setPointer({...side,yDenominator:0}));
+  await assert.rejects(d.setPointer({...side,yNumerator:1001}));
+  assert.deepEqual(await d.pointer(),side);
+});

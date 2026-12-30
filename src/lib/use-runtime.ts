@@ -100,14 +100,15 @@ export function useRuntime(settings: ((kind: SettingsKind) => SettingsClient | n
   const clear = () => { setForced([]); values.current.clear(); created.current.clear(); drafts.current.clear(); staged.current.clear(); setTick(n => n + 1); };
   // Everything touched is saved or discarded (also kinds changed back), so the keyboard matches what was saved.
   const touched = () => [...new Set<RuntimeKind>([...forced, ...[...values.current.values()].map(v => v.kind), ...[...created.current.keys()].map(e => e.split(':')[0] as RuntimeKind)])];
-  const save = useCallback(async () => {
+  const confirmSaved = () => {invalidate();clear();history.clear();setVersion(v=>v+1);};
+  const save = useCallback(async (commit=true) => {
     for (const kind of touched()) {
       if (STAGED.includes(kind)) continue;
       await clients[kind as keyof typeof clients]?.call(drafts.current.get(kind) ?? saveRequest[kind as keyof typeof saveRequest]);
     }
     // In the order they were made (a connection's OS before the layer that follows it).
-    for (const [id, x] of [...staged.current]) { await x.write(); staged.current.delete(id); }
-    invalidate(); clear(); history.clear(); setVersion(v => v + 1);
+    for (const [id, x] of [...staged.current]) { await x.write(); if(commit)staged.current.delete(id); }
+    if(commit)confirmSaved();
   }, [forced, clients]); // eslint-disable-line react-hooks/exhaustive-deps
   const discard = useCallback(async () => {
     for (const remove of created.current.values()) await remove();
@@ -117,7 +118,7 @@ export function useRuntime(settings: ((kind: SettingsKind) => SettingsClient | n
   }, [forced, clients]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The pages read again (after 元に戻す・やり直す wrote a value back, maybe from another page). */
   const reload = useCallback(() => setVersion(v => v + 1), []);
-  return {clients, dirty, edits, mark, create, isNew, dropped, change, save, discard, version, cached, invalidate, reload, draft, setDraft, stage, unstage, pending};
+  return {clients, dirty, edits, mark, create, isNew, dropped, change, save, confirmSaved, discard, version, cached, invalidate, reload, draft, setDraft, stage, unstage, pending};
 }
 
 /** JSON with sorted keys, to compare values whatever order their fields were built in. */

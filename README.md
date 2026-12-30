@@ -1,142 +1,50 @@
-# 4mple Keeb Studio
+# LisM Studio R26 · 2026-12-30
 
-[![CI](https://github.com/4mplelab/keeb-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/4mplelab/keeb-studio/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Web](https://img.shields.io/badge/web-4mple--keeb--studio.pages.dev-black)](https://4mple-keeb-studio.pages.dev/)
+本分支以 BLE 版 R25 和安卓 R25.1 为基础，配套固件标识为 `feafcf8c6680abf3`。普通 LisM 两半可以随同一套键盘在两只 1.69 英寸 Prospector 间切换，保持独立右手模式。Home 另有 JP19 与 CirclePad 开机 15 秒搜索，Work 不连接外置摇杆。不要混刷角色。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="public/help/dark/keymap-edit.jpg">
-  <img alt="4mple Keeb Studio：キーマップの画面でキーの役割を選んでいるところ" src="public/help/light/keymap-edit.jpg">
-</picture>
+[47 项上游对照及限制](UPSTREAM.md) · [固件源码](https://github.com/LinusJun/zmk-config-LisM/tree/codex/lism-studio-r26) · [网页与安卓源码](https://github.com/LinusJun/keeb-studio/tree/codex/lism-studio-r26)
 
-**4mple Lab のキーボードの設定を、ブラウザから変えるアプリです。**
-FW を書き換えずに、キーマップや判定時間などを変えられます。
+## 更新前
 
-🌐 **ブラウザ版**：https://4mple-keeb-studio.pages.dev/
+请分别备份 Home、Work 及独立右手。配对仍在原设备的 NVS，备份不含密钥。六份常规应用保留设置区和蓝牙身份。不要刷 settings_reset。R26 兼容旧配置读取，保存新版快照后旧固件无法完整读取新格式，请留好升级前的备份。更新时保持供电，看到重启并核对版本后再拔线。没有双应用自动回滚。
 
----
+保留八层、42 个本体位置、16 个模块位置、23 组默认组合键、Game 的 F/Z 续按、Device Snap、独立 X/Y 补偿和接收器屏幕样式。R26 增加连接诊断、每主机布局、自动选层、分层滚轮、64 步宏等，修复清空动作后的旧引用和加载、保存、断线恢复问题。新映射与输入流不会在更新时自动开启。
 
-## ✨ できること
+编译与软件验证已完成。无线、输入流互操作、耗电和升级保留配对还需用实际设备验证。
 
-| 機能 | 内容 |
-| --- | --- |
-| ⌨️ キーマップ | キーの役割を画面で選んで割り当て。レイヤーの切り替えにも対応 |
-| 🔗 コンボ | 複数のキーを同時に押したときの動作を登録 |
-| ⏱️ 判定時間 | キーの反応時間（判定の時間）を調整 |
-| 💡 LED | 光り方や色を設定 |
-| 🖱️ トラックパッド | IQS9151 の感度などを設定（[詳細](#トラックパッド)） |
-| 💾 バックアップ | 設定を保存し、FW 更新後に引き継ぎ |
-| 🎮 デモ | キーボードがなくても、すべての画面を試せる |
+## Web 与安卓
 
-<table>
-  <tr>
-    <td>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="public/help/dark/keymap.jpg">
-        <img alt="キーマップの画面" src="public/help/light/keymap.jpg">
-      </picture>
-    </td>
-    <td>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="public/help/dark/combo.jpg">
-        <img alt="コンボの画面" src="public/help/light/combo.jpg">
-      </picture>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="public/help/dark/timing.jpg">
-        <img alt="判定時間の画面" src="public/help/light/timing.jpg">
-      </picture>
-    </td>
-    <td>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="public/help/dark/led.jpg">
-        <img alt="LEDの画面" src="public/help/light/led.jpg">
-      </picture>
-    </td>
-  </tr>
-</table>
-
----
-
-## 🚀 はじめかた
-
-1. **Chrome か Edge** でブラウザ版を開く
-2. キーボードを **USB** か **BLE** でつなぐ
-   - BLE のときは、先にキーボードでロックを解除します
-3. 変えたい画面を選んで、保存する
-
-キーボードがなくても、見本のキーボード（デモ）ですべての画面を試せます。デモで保存しても何も書き込まれません。
-
-画面ごとの使い方は、アプリ右上の **?**（[/help](https://4mple-keeb-studio.pages.dev/help)）で見られます。
-
----
-
-## 🔧 カスタマイズ・移行
-
-- 🍴 **フォークして作り変える**：自分の ZMK キーボード用に作り変えて公開できます。
-  → [docs/customize.md](docs/customize.md)
-- 📦 **FW 更新で設定を引き継ぐ**：
-  → [docs/migration.md](docs/migration.md)（アプリの「バックアップ」ページにも同じ手順があります）
-
----
-
-## 🛠️ 開発
-
-キーボードとのやり取りと描画は、サブモジュール `keebline/`（[4mplelab/keebline](https://github.com/4mplelab/keebline)、Chirakey と共有）を使います。
-共通部分は keebline 側で直し、このリポジトリではサブモジュールの参照先を更新します。
+需要 Node 24 与 npm。Keebline、更新页、安卓原生传输桥、本地 MCP 和相关测试源码均在本仓库。构建命令如下。
 
 ```sh
-git clone --recurse-submodules https://github.com/4mplelab/keeb-studio.git
-npm install
-npm run dev     # 開発サーバー
-npm run build   # 本番ビルド
+npm ci
+npm test
+npm run build
+node --test tests-dfu/*.test.ts
+node scripts/bundle-r26.mjs ../signed-update
+python3 scripts/serve_studio.py
 ```
 
-> ⚠️ 接続には **Web Serial / Web Bluetooth** を使うため、**Chrome か Edge** で開きます。
+`signed-update` 来自本次发行包，包含 `firmware/firmware.json`、六个 UF2 和 `ota/` 下对应的签名包。仅开发配置界面时可跳过 `bundle-r26.mjs`，此时没有随附更新包。打开服务输出的本机地址，用桌面 Chrome 或 Edge 访问。`--update` 进入配套 USB 更新页。局域网明文站点无法代替浏览器要求的本机或安全环境。
 
-### トラックパッド
+### 安卓打包
 
-IQS9151 の設定画面は、モジュールのリポジトリ [4mplelab/zmk-feature-iqs9151-settings](https://github.com/4mplelab/zmk-feature-iqs9151-settings) の画面を、サブモジュール `vendor/iqs9151-settings` からそのままビルドして埋め込みます。
+先按上面步骤构建网页并放入已验证的更新包。使用 Linux Android SDK 35、Gradle 8.11.1 和 JDK 17。安装 SDK 时请先阅读并接受其许可。以下在项目根目录运行。
 
-- `npm run trackpad-ui` → `public/trackpad` に出力（`npm run build` でも作成）
-- 画面のコードはこのリポジトリに置かず、キーボードとの通信だけ `src/components/TrackpadPanel.tsx` でこのアプリの接続を通します
-- 開発中に初めて開くときは、先に `npm run trackpad-ui` を実行してください
-
----
-
-## 📁 構成
-
-```text
-src/
-├── app.config.json   アプリ名とキーボードを選ぶ画面のリンク
-├── keyboards/        キーボードごとのフォルダ（定義・keymap-drawer の設定・選択画面の絵）
-├── lib/              接続・機種の判定・キーの見た目・デモ
-├── components/       キーマップの図など
-└── styles/           色・フォント（tokens.css）
+```sh
+python3 scripts/android-sdk.py
+docker run --rm -v "$PWD:/work" -w /work gradle:8.11.1-jdk17 bash scripts/build-android.sh
 ```
 
-## 🌏 言語
+输出在 `android/app/build/outputs/apk/release/app-release.apk`。脚本将 `dist` 复制为内置资源，初次构建会生成个人测试签名，无法覆盖他人签名的安装包。请让密钥留在仓库外。原发行签名与固件签名私钥不会提交。后续由维护者用 `LISM_SIGNING_KEY` 指向外部签名文件，再执行 `node scripts/release-update.mjs ../firmware dist/update/firmware`。签名版本和应用资源需一起更新。
 
-日本語の文字をそのまま鍵にして、英語は `src/i18n/en.json` に書きます。
+### 使用入口
 
-- 画面の文字を足したり変えたりしたら、`python3 scripts/i18n-keys.py` で訳のない文字を確かめます
-- `--write` を付けると、en.json に空の項目を足します
+- 在「连接」查看 RSSI，设置无线功率、广播名、USB 与五个 BLE 配置的键盘布局、Ctrl/Command 和自动层。独立右手走 BLE。新选项点「单独保存此组设置」写入。
+- 在「模块」设置分层滚轮与轨迹球。独立设置与顶部的键位草稿分别保存。
+- 在「备份」导出同角色完整配置，或用 KeyboardHub 交换固定八层的 42 键布局。交换文件只应用兼容键，保留原切层与解锁位置、模块、组合键和宏。不同角色的完整配置禁止互相覆盖。
+- 在「设备」核实固件和更新目标。安卓 USB 直连只升级该接收器。经 BLE 转发可逐一升级两半，需核对第一台重启成功再进行第二台。
+- 可选本地助手在 `mcp/` 内执行 `npm ci --omit=dev` 后运行 `node local/server.ts`，在设备页手动连接。仅监听 `127.0.0.1:47322`。建议逐次确认后写入临时键位，再手动保存。手机也可粘贴 JSON 建议。中继须在同一设备运行。
+- 加密输入通知与本地改键助手相互独立。前者需额外授权，后者只读取静态布局。
 
-## 🚢 公開
-
-Cloudflare Pages をリポジトリにつないで公開しています。
-
-- `main` に push すると、Cloudflare Pages がビルドして公開します（設定は [docs/customize.md](docs/customize.md) の「公開する」）
-- GitHub Actions（`.github/workflows/ci.yml`）は、push のたびにテストとビルドを確かめるだけです
-
-## 📄 ライセンス
-
-**MIT**
-
-ビルドすると、サイトに入っているほかのソフトウェア（npm のパッケージと Keebline が取り込んだもの）のライセンスを `licenses.txt` に書き出します（Keebline の `scripts/license-notices.mjs`）。
-
-- アプリの「設定」ページのいちばん下と、最初の画面の下からリンクしています
-- トラックパッドの画面は別のビルドなので、`trackpad/licenses.txt` に自分の分を書き出します
+上游文档见 [README.upstream.md](README.upstream.md)。自定义分支以本文件与 [UPSTREAM.md](UPSTREAM.md) 为准。

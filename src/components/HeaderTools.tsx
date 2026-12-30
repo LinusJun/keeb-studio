@@ -11,12 +11,12 @@ import {Tip} from './ui/tooltip';
  * In the header, the same on every page: 元に戻す・やり直す (any change waiting for 「キーボードに保存」) and 「表示」,
  * how keys are written on every page — in ZMK's own code or not, and which OS's names the modifiers take.
  */
-export function HeaderTools({zmk, onZmk, os, onOs}: {zmk: boolean; onZmk: (on: boolean) => void; os: Os | 'auto'; onOs: (os: Os | 'auto') => void}) {
+export function HeaderTools({blocked, zmk, onZmk, os, onOs}: {blocked?: boolean; zmk: boolean; onZmk: (on: boolean) => void; os: Os | 'auto'; onOs: (os: Os | 'auto') => void}) {
   const h = useHistory();
   return (
     <div className="flex items-center gap-0.5">
-      <Icon label={t`元に戻す（${undoKeys()}）`} disabled={!h.canUndo} onClick={() => void h.undo()}><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 010 10h-3" /></Icon>
-      <Icon label={t`やり直す（${redoKeys()}）`} disabled={!h.canRedo} onClick={() => void h.redo()}><path d="M15 14l5-5-5-5" /><path d="M20 9H9a5 5 0 000 10h3" /></Icon>
+      <Icon label={t`元に戻す（${undoKeys()}）`} disabled={blocked || !h.canUndo} onClick={() => void h.undo()}><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 010 10h-3" /></Icon>
+      <Icon label={t`やり直す（${redoKeys()}）`} disabled={blocked || !h.canRedo} onClick={() => void h.redo()}><path d="M15 14l5-5-5-5" /><path d="M20 9H9a5 5 0 000 10h3" /></Icon>
       <Popover>
         <PopoverTrigger className="ml-1 flex h-8 items-center gap-1 rounded-md px-2.5 text-[13px] text-muted hover:bg-ground hover:text-text data-[state=open]:bg-ground data-[state=open]:text-text">
           {t('表示')}

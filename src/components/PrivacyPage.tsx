@@ -38,11 +38,11 @@ export function PrivacyPage() {
         <li>{t('このサイトに来る前に見ていたページ')}</li>
       </ul>
       <p>{t('名前やメールアドレスなど、個人を特定する情報は集めません。')}<br />{t('集めた情報は Google LLC が処理します。')}</p>
-      <p><External href="https://policies.google.com/technologies/partner-sites?hl=ja">{t('Google によるデータの使用について')}</External></p>
+      <p><External href="https://policies.google.com/technologies/partner-sites?hl=zh-CN">{t('Google によるデータの使用について')}</External></p>
     </>},
     {title: t('止める方法'), body: <>
       <p>{t('ブラウザで Cookie を無効にするか、Google のアドオンを入れると、Google アナリティクスに送られなくなります。')}</p>
-      <p><External href="https://tools.google.com/dlpage/gaoptout?hl=ja">{t('Google アナリティクス オプトアウト アドオン')}</External></p>
+      <p><External href="https://tools.google.com/dlpage/gaoptout?hl=zh-CN">{t('Google アナリティクス オプトアウト アドオン')}</External></p>
     </>},
     {title: t('キーボードの設定'), body: <>
       <p>{t('キーマップや設定は、ブラウザとキーボードの間だけでやり取りします。外部には送りません。')}<br />{t('アプリの設定（テーマなど）は、このブラウザの中だけに保存します。')}</p>
@@ -56,7 +56,7 @@ export function PrivacyPage() {
     <div className="flex min-h-full flex-col">
       <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-panel/85 px-5 backdrop-blur-md sm:px-8">
         <a href={import.meta.env.BASE_URL} className="flex items-center gap-3">
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={28} height={28} className="size-7" />
+          <img src={`${import.meta.env.BASE_URL}lism-r11.png`} alt="" width={28} height={28} className="size-7" />
           <span className="text-[17px] font-bold">{app.name}</span>
         </a>
         <span className="border-l border-line pl-3 text-[15px] font-bold">{t('プライバシーポリシー')}</span>

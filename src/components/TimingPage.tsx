@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState, type ReactNode} from 'react';
+import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {modName} from '../lib/os';
 import type {Runtime} from '../lib/use-runtime';
 import {readComboSettings, readHoldTaps, readTapDances, resetHoldTap, setComboTimeout, setHoldTap, setTapInterval, type HoldTap, type HoldTapParams, type HoldTaps} from '../lib/runtime-behaviors';
@@ -11,15 +11,20 @@ import {undoable} from '../lib/history';
  * 判定時間 (screen design): how long before a press counts as hold, combo or another tap.
  * Values go to the keyboard at once (try them below) and are kept with the save bar.
  */
-export function TimingPage({runtime, demo, locked}: {runtime: Runtime; demo: boolean; locked: boolean}) {
+export function TimingPage({runtime, demo, locked, onCombos, onBusyChange, game}: {game?:ReactNode;runtime: Runtime; demo: boolean; locked: boolean; onCombos?: () => void; onBusyChange?: (v:boolean)=>void}) {
   const {combo, tapdance, holdTap} = runtime.clients;
   const [hold, setHold] = useState<HoldTaps | null>(null);
+  const [individual, setIndividual] = useState(false);
   const [comboMs, setComboMs] = useState<number | null>(null);
   const [tapMs, setTapMs] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [writing,setWriting] = useState(false);
+  const inFlight = useRef(false);
+  const [retry,setRetry] = useState(0);
+  useEffect(()=>{if(writing){onBusyChange?.(true);return ()=>onBusyChange?.(false);}},[writing,onBusyChange]);
   const load = useCallback(async () => {
     try {
-      if (combo) setComboMs((await runtime.cached('combo:settings', () => readComboSettings(combo))).timeoutMs);
+      if (combo) {const s = await runtime.cached('combo:settings', () => readComboSettings(combo)); setIndividual(!!s.perComboOnly); setComboMs(s.timeoutMs);}
       if (tapdance) setTapMs((await runtime.cached('tapdance:list', () => readTapDances(tapdance))).limits.intervalMs);
       if (holdTap) setHold(await runtime.cached('holdTap:list', () => readHoldTaps(holdTap)));
       setError('');
@@ -31,6 +36,21 @@ export function TimingPage({runtime, demo, locked}: {runtime: Runtime; demo: boo
     if (!holdTap) return;
     setHold(await setHoldTap(holdTap, name, params)); runtime.change('holdTap', name, params, params); runtime.reload();
   };
+  // Each request contains all the fields. Reject a second edit until the
+  // keyboard has acknowledged the snapshot used by the next edit.
+  const commitHold = async (h:HoldTap, params?:HoldTapParams) => {
+    if(!holdTap || locked || inFlight.current)return;
+    inFlight.current=true;setWriting(true);setError('');
+    try {
+      const next=params ? await setHoldTap(holdTap,h.name,params) : await resetHoldTap(holdTap,h.name);
+      setHold(next);
+      const now=next.list.find(x=>x.name===h.name)?.current;
+      runtime.change('holdTap',h.name,h.current,now);
+      if(now)undoable(applyHold(h.name),h.current,now);
+    } catch(e) {
+      setRetry(v=>v+1);setError((e as Error).message);
+    } finally { inFlight.current=false;setWriting(false); }
+  };
   const blocked = demo ? t('デモでは変更できません。') : locked ? t('変えるには、キーボード側で Studio のロックを解除してください。') : null;
   return (
     <div className="flex max-w-[980px] flex-col gap-5">
@@ -38,18 +58,24 @@ export function TimingPage({runtime, demo, locked}: {runtime: Runtime; demo: boo
         <h1 className="text-[24px] leading-tight font-bold tracking-[-0.01em]">{t('判定時間')}</h1>
         <p className="mt-1.5 text-help leading-relaxed text-muted">{t('長押しや同時押しと判断するまでの時間です。誤判定が多いときに調整します。')}<br />{t('変更はすぐキーボードに反映されるので、下の欄で試しながら決められます。')}</p>
       </div>
+      {game}
       {error && <p className="text-sm text-accent-text">{error}</p>}
       {blocked || !holdTap || !hold ? (
         <Card title={t('長押し')} sub={t('「長押しで別のキー」「長押しでレイヤー」のキー')}>
           <Muted>{blocked ?? (!holdTap ? t('この FW では変えられません。長押しの判定時間を変えられる FW（zmk-feature-runtime-hold-tap を入れたもの）で使えるようになります。') : t('読み込んでいます…'))}</Muted>
         </Card>
       ) : hold.list.map(h => (
-        <HoldTapCard key={h.name} hold={h} min={hold.minMs} max={hold.maxMs}
-          onChange={async p => { try { const next = await setHoldTap(holdTap, h.name, p); setHold(next); const now = next.list.find(x => x.name === h.name)?.current; runtime.change('holdTap', h.name, h.current, now); if (now) undoable(applyHold(h.name), h.current, now); } catch (e) { setError((e as Error).message); } }}
-          onReset={async () => { try { const next = await resetHoldTap(holdTap, h.name); setHold(next); const now = next.list.find(x => x.name === h.name)?.current; runtime.change('holdTap', h.name, h.current, now); if (now) undoable(applyHold(h.name), h.current, now); } catch (e) { setError((e as Error).message); } }} />
+        <fieldset key={h.name+retry} disabled={writing} aria-busy={writing} className="min-w-0 disabled:pointer-events-none disabled:opacity-70">
+          <HoldTapCard hold={h} min={hold.minMs} max={hold.maxMs}
+            onChange={p => commitHold(h,p)} onReset={() => commitHold(h)} />
+        </fieldset>
       ))}
-      <Card title={t('同時押し（コンボ）')} sub={t('コンボごとの設定がないものに使います')}>
-        {blocked ? <Muted>{blocked}</Muted> : !combo ? <Muted>{t('この FW では変えられません（runtime-combo が必要です）。')}</Muted> : comboMs === null ? <Muted>{t('読み込んでいます…')}</Muted> : (
+      <Card title={t('同時押し（コンボ）')} sub={individual ? '每个组合键独立保存判定时间' : t('コンボごとの設定がないものに使います')}>
+        {blocked ? <Muted>{blocked}</Muted> : !combo ? <Muted>{t('この FW では変えられません（runtime-combo が必要です）。')}</Muted> : comboMs === null ? <Muted>{t('読み込んでいます…')}</Muted> : individual ? (
+          <div className="text-sm">新建时默认 50 ms。选择组合键，在详细设置中调整为 5–2000 ms。
+            {onCombos && <button type="button" className="ml-2 text-accent-text underline" onClick={onCombos}>设置组合键</button>}
+          </div>
+        ) : (
           <Slider label={t('同時押しの判定時間')} value={comboMs} min={10} max={200} initial={50} zones={[t('同時押し'), t('別々のキー')]}
             onCommit={async v => { const was = comboMs; try { await setComboTimeout(combo, v); runtime.change('combo', 'timeout', was, v); setComboMs(v);
               undoable(async (ms: number) => { await setComboTimeout(combo, ms); runtime.change('combo', 'timeout', ms, ms); setComboMs(ms); runtime.reload(); }, was ?? v, v); } catch (e) { setError((e as Error).message); } }} />
@@ -57,7 +83,7 @@ export function TimingPage({runtime, demo, locked}: {runtime: Runtime; demo: boo
         <Muted>{t('この時間の中で押されたキーを、同時に押したとみなします。長くすると速く打ったときに誤ってコンボになりやすくなります。')}</Muted>
       </Card>
       <Card title={t('続けて押す（タップダンス）')}>
-        {blocked ? <Muted>{blocked}</Muted> : !tapdance ? <Muted>{t('この FW では変えられません（runtime-tapdance が必要です）。')}</Muted> : tapMs === null ? <Muted>{t('読み込んでいます…')}</Muted> : (
+        {blocked ? <Muted>{blocked}</Muted> : !tapdance ? <Muted>{individual ? '当前 LisM 固件未开放多次轻点动作的时间设置。' : t('この FW では変えられません（runtime-tapdance が必要です）。')}</Muted> : tapMs === null ? <Muted>{t('読み込んでいます…')}</Muted> : (
           <Slider label={t('続けて押す間隔')} value={tapMs} min={50} max={600} initial={200} zones={[t('2 回目と数える'), t('別々に押した')]}
             onCommit={async v => { const was = tapMs; try { await setTapInterval(tapdance, v); runtime.change('tapdance', 'interval', was, v); setTapMs(v);
               undoable(async (ms: number) => { await setTapInterval(tapdance, ms); runtime.change('tapdance', 'interval', ms, ms); setTapMs(ms); runtime.reload(); }, was ?? v, v); } catch (e) { setError((e as Error).message); } }} />

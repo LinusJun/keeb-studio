@@ -1,0 +1,42 @@
+# List of this module's dependencies for testing
+manifest:
+  remotes:
+    - name: zmkfirmware
+      url-base: https://github.com/zmkfirmware
+    - name: cormoran
+      url-base: https://github.com/cormoran
+    - name: 4mplelab
+      url-base: https://github.com/4mplelab
+  projects:
+    # TODO: switch revision back to main+custom-studio-protocol once
+    # cormoran/zmk's fix/local-id-map-writable-section branch merges. The BLE
+    # (BabbleSim) tests need its two fixes (writable behavior local-id map
+    # section + settings_subsys_init before dynamic handler registration);
+    # without them the split central segfaults / never starts BLE on
+    # nrf52_bsim.
+    - name: zmk
+      remote: cormoran
+      revision: fffa339cf6f5c45366ab332d2b512f1c3c300753
+      import:
+        file: app/west.yml
+      clone-depth: 1
+    # Provides the `west zmk-renode-test` / `west zmk-ble-test` commands (the
+    # Renode wired-split harness + platforms used by tests/renode, plus the
+    # BabbleSim runner) and the shared `ble-studio-host` app +
+    # `studio_requests.json` DSL for tests/ble.
+    - name: zmk-west-commands
+      remote: cormoran
+      revision: main
+      import: true
+    # Provides the IQS9151 runtime gesture API used by src/gesture_settings.c.
+    - name: zmk-driver-iqs9151
+      remote: 4mplelab
+      revision: main
+    # Edges can run a runtime combo's output or a runtime macro. Same commits
+    # as LisM's config.
+    - name: zmk-feature-runtime-combo
+      remote: cormoran
+      revision: d9490e7b5d41c516221d131241009e81740efcee
+    - name: zmk-feature-runtime-macro
+      remote: cormoran
+      revision: 38530962eb7061b60efcb98e84585cfb1f0cb6de

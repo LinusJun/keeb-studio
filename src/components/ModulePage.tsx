@@ -11,9 +11,10 @@ import {ExternalIcon} from './ExternalIcon';
 interface Props {
   definition: KeyboardDefinition; device: string; sockets: SocketState[]; known: boolean; moduleError: string;
   locked: boolean;
+  lismPointer?: boolean;
   /** The picked modules (saved, discarded and counted by the header's 「保存」). */
   mc: ModuleChanges;
-  onBallChange: () => void; onOpenKeymap: () => void;
+  onBallChange: () => void; onOpenKeymap: (id: string) => void;
 }
 
 const halfName = {left: t('左側'), right: t('右側')};
@@ -36,16 +37,17 @@ export function ModulePage(p: Props) {
         {p.sockets.map(s => {
           const fw = descriptor?.sides.find(x => x.side === s.slot.half)?.slots[s.slot.zeroshift.slot];
           const offered = modules.filter(m => !fw || fw.modes.some(x => x.id === m.zeroshiftMode));
-          const picked = choice[s.slot.id] ?? s.savedType;
+          if (p.mc.immediate && fw && !fw.modes.some(m => m.id !== 0)) return null;
+          const picked = choice[s.slot.id] ?? (p.mc.immediate ? s.type : s.savedType);
           const mm = ballSize(p.definition, p.device, s.slot.half);
           const failed = p.mc.failed.includes(s);
           const restart = s.savedType !== s.type;
           return (
             <section key={s.slot.id} className="flex min-w-0 flex-[1_1_480px] flex-col gap-5 surface rounded-lg border border-line bg-panel px-4 py-5 sm:px-7 sm:py-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-[17px] font-bold">{halfName[s.slot.half]}</h2>
+                <h2 className="text-[17px] font-bold">{t(s.slot.label)}</h2>
                 {!p.known ? <Badge tone="muted">{t('読み込み中…')}</Badge> : failed ? <Badge tone="error">{t('起動していません')}</Badge>
-                  : restart ? <Badge tone="warn">{t('保存済み ・ 再起動すると有効')}</Badge> : <Badge tone="ok">{t('起動中')}</Badge>}
+                  : restart ? <Badge tone="warn">{p.mc.immediate ? '已应用，待保存' : t('保存済み ・ 再起動すると有効')}</Badge> : <Badge tone="ok">{p.mc.immediate ? (s.type==='none'?'输入已关闭':'输入已启用') : t('起動中')}</Badge>}
               </div>
               {failed && (
                 <p className="glow glow-accent rounded-md px-4 py-3 text-[13px] leading-relaxed">
@@ -62,7 +64,7 @@ export function ModulePage(p: Props) {
                     <RadioGroupCard key={m.type} value={String(m.type)}
                       className={`relative flex flex-col items-center gap-2 rounded-lg border px-2 pt-3.5 pb-2.5 text-xs disabled:opacity-50 ${on ? 'border-text bg-ground shadow-[inset_0_0_0_1px_var(--text)] [--icon-face:var(--ground)]' : 'border-line bg-panel hover:border-text'}`}>
                       <span className={on ? 'text-accent-text drop-shadow-[0_0_6px_rgba(154,0,0,.45)]' : 'text-muted'}><ModuleIcon type={m.type} size={64} /></span>
-                      <span>{m.name}</span>
+                      <span>{t(m.name)}</span>
                       {on && <span className="absolute top-2 right-2 size-2.5 rounded-full bg-text" />}
                     </RadioGroupCard>
                   );
@@ -89,15 +91,21 @@ export function ModulePage(p: Props) {
                   </span>
                 </Detail>
               )}
-              {choice[s.slot.id] && choice[s.slot.id] !== s.savedType && (
+              {choice[s.slot.id] && choice[s.slot.id] !== s.savedType && !s.slot.preserveBindings && (
                 <p className="text-help leading-relaxed text-muted">
                   {t`保存すると、${moduleName(choice[s.slot.id])}で使わないキーは「何もしない」に、`}<br />{t`使うようになるキーは FW の初期の割り当てに戻します（${writesFor(s).length} か所）。`}
                 </p>
               )}
-              <p className="text-[13px] leading-relaxed">
+              {p.mc.immediate ? <p className="text-[13px] leading-relaxed">
+                {!p.known ? '正在读取模块设置…' : !picked || picked === 'none' ? '关闭输入会保留原有映射。' :
+                  s.type !== picked ? '保存启用后即可编辑。' : <>
+                    {picked === 'trackball' ? '可在本页调整倍率、滚动速度和 Snap。' : '可单独编辑此模块的按键。'}
+                    <button className="ml-2 text-accent-text underline" aria-label={'编辑' + t(s.slot.label) + '键位'} onClick={() => p.onOpenKeymap(s.slot.id)}>{t('キーマップ')}</button>
+                  </>}
+              </p> : <p className="text-[13px] leading-relaxed">
                 {picked === 'trackball' ? t('ポインターの速さ・スクロール・オートマウスレイヤーなどの設定は、') : t('回したとき・押したときなどの動作は、')}<br />
-                <button className="text-accent-text underline" onClick={p.onOpenKeymap}>{t('キーマップ')}</button>{t('の図でこのモジュールを押して、「選んだキーの役割」の欄で変えます。')}
-              </p>
+                <button className="text-accent-text underline" onClick={() => p.onOpenKeymap(s.slot.id)}>{t('キーマップ')}</button>{t('の図でこのモジュールを押して、「選んだキーの役割」の欄で変えます。')}
+              </p>}
             </section>
           );
         })}
@@ -129,9 +137,9 @@ function Page({children, mc, guide}: {children: React.ReactNode; mc?: ModuleChan
           )}
           {mc?.watching && <span className="text-help text-muted">{t('再起動を待っています（自動で読み直します）')}</span>}
         </div>
-        <p className="text-help leading-relaxed text-muted">{t('付けているモジュールを選びます。FW を書き換えずに切り替わります。')}</p>
+        <p className="text-help leading-relaxed text-muted">{mc?.immediate ? '这些开关控制本机是否接受对应模块的输入，关闭后原有键位仍保留。' : t('付けているモジュールを選びます。FW を書き換えずに切り替わります。')}</p>
         {/* How to take a module off and put another on (keyboard.json links.moduleSwap). */}
-        {guide && (
+        {guide && !mc?.immediate && (
           <a href={guide} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 self-start text-help text-muted hover:text-text hover:underline">
             {t('モジュールの付け替え方')}<ExternalIcon size={12} />
           </a>
@@ -142,13 +150,13 @@ function Page({children, mc, guide}: {children: React.ReactNode; mc?: ModuleChan
       <aside className="flex flex-col gap-2 rounded-md border-l-4 border-[#5B7FD6] bg-[color-mix(in_srgb,#5B7FD6_10%,transparent)] px-5 py-4">
         <span className="flex items-center gap-2 text-[13px] font-bold text-[color-mix(in_srgb,#5B7FD6_70%,var(--text))]">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg>
-          {t('付け替えの手順')}
+          {mc?.immediate ? 'LisM 模块输入' : t('付け替えの手順')}
         </span>
-        <ol className="flex flex-col gap-1 text-[13px] leading-relaxed">
+        {mc?.immediate ? <p className="text-[13px] leading-relaxed">松开所有按键后保存即可生效。关闭输入不代表关闭模块电源或蓝牙连接。JP19／CirclePad 仅 Home 支持，需在 Home 开机后 15 秒内连接；重新开启输入不会重新启动搜索。</p> : <ol className="flex flex-col gap-1 text-[13px] leading-relaxed">
           <li>{t('1. 付けるモジュールを選んで、画面の右上の保存ボタンで保存する')}</li>
           <li>{t('2. その側の電源を切って、モジュールを付け替える')}</li>
           <li>{t('3. 電源を入れる（新しいモジュールで動きます。この画面も自動で切り替わります）')}</li>
-        </ol>
+        </ol>}
       </aside>
       {children}
     </div>

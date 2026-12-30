@@ -1,7 +1,7 @@
 {
   "name": "4mple-keeb-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.26-r26",
   "type": "module",
   "license": "MIT",
   "workspaces": [
@@ -9,11 +9,14 @@
   ],
   "scripts": {
     "dev": "vite",
-    "build": "npm run trackpad-ui && tsc -p . && vite build",
+    "build": "tsc -p . && vite build && npm run build:updater",
+    "build:updater": "vite build web-update --config web-update/vite.config.ts --outDir ../dist/update && cp web-update/NOTICE.txt dist/update/NOTICE.txt",
+    "release:updater": "node scripts/release-update.mjs",
+    "test:updater": "node --test tests-dfu/*.test.ts",
     "trackpad-ui": "node scripts/trackpad-ui.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
-    "test": "node --import ./test/lang-ja.ts --test test/*.test.ts",
+    "test": "node --import ./test/lang-zh.ts --test test/*.test.ts",
     "socket-defaults": "node scripts/socket-defaults.mjs"
   },
   "dependencies": {

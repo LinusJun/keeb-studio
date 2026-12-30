@@ -20,7 +20,7 @@ test('macro size follows the binary format (version + opcode + varints)', () => 
 });
 
 test('combo problems: too few keys, duplicates on a shared layer', () => {
-  assert.match(comboProblems(combo(0, [1]), [])[0], /2 つ以上/);
+  assert.match(comboProblems(combo(0, [1]), [])[0], /至少两个/);
   const a = combo(0, [1, 2]), b = combo(1, [2, 1]);
   assert.equal(comboProblems(b, [a, b]).length, 1);
   assert.equal(comboProblems(combo(1, [2, 1], 0b10), [combo(0, [1, 2], 0b01)]).length, 0);

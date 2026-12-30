@@ -14,5 +14,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client", "w3c-web-serial", "web-bluetooth"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "web-update", "vite.config.ts"]
 }

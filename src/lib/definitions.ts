@@ -11,6 +11,10 @@ export interface Slot {
    * `scrollDivisor`: the scroll processor's scale divisor shipped in the firmware (100% scroll speed).
    */
   pointer?: {processor: string; scroll?: string; scrollDivisor?: number};
+  /** Fixed LisM modules keep their bindings when disabled. */
+  preserveBindings?: boolean;
+  external?: boolean;
+  defaultType?: string;
   /** Keys a ball of that size (mm) covers, so they are hidden too: {"19": 32}. */
   ballRemoves?: Record<string, number>;
   /** Key numbers each module type uses in this socket, with what they do (押す、上…). The others are hidden. */
@@ -24,7 +28,7 @@ export interface Slot {
  */
 export interface ModuleType {type: string; name: string; zeroshiftMode: number; ballSizes?: number[]; defaultBallSize?: number}
 /** `key`: a shorter name for the key itself (`label` is used where there is room: the buttons, the editor's title). */
-export interface CustomBehavior {name?: string; group?: string; values: {value: number; label: string; key?: string; constant?: string}[]}
+export interface CustomBehavior {name?: string; group?: string; note?: string; values: {value: number; label: string; key?: string; constant?: string; icon?: string; mark?: string}[]}
 export interface KeyboardDefinition {
   schemaVersion: 1; id: string; name: string;
   /** The keyboard's part of the URL (/lism/keymap). Its id when not set. */
@@ -38,10 +42,14 @@ export interface KeyboardDefinition {
   halves: {id: string; role: 'central' | 'peripheral'; label: string}[];
   /**
    * Studio unlock as the firmware's keymap has it: keys to hold (to reach the layer), then the key to press.
-   * Shown on the start screen, before the keymap can be read (Bluetooth lists the keyboard only when unlocked).
+   * Shown on the start screen, before the keymap can be read (the controller locks on every new Studio session).
    */
   unlock?: {hold: number[]; press: number};
   layout?: Key[]; slots: Slot[]; modules?: ModuleType[];
+  /** Separate body view from stable module input IDs in the firmware. */
+  bodyKeyCount?: number;
+  logicalKeyCount?: number;
+  fixedLayers?: boolean;
   /**
    * Links about this keyboard (all optional): `product` the shop page, `guide` how to use it (shown in the menu
    * as 使い方), `moduleSwap` how to change a module (shown on the module page).
@@ -91,7 +99,7 @@ const demos = import.meta.glob<KeyboardDefinition['demo']>('../keyboards/*/demo.
 const images = import.meta.glob<string>('../keyboards/*/*.{svg,png,jpg,webp}', {eager: true, query: '?url', import: 'default'});
 
 const folderOf = (path: string) => path.split('/').at(-2) ?? '';
-export const definitions: KeyboardDefinition[] = Object.keys(files).sort((a, b) => folderOf(a).localeCompare(folderOf(b))).map(path => {
+export const definitions: KeyboardDefinition[] = Object.keys(files).filter(path => folderOf(path) === 'lism').sort((a, b) => folderOf(a).localeCompare(folderOf(b))).map(path => {
   const folder = path.slice(0, -'keyboard.json'.length), d = files[path];
   return {...d, drawer: drawers[`${folder}drawer.yaml`], demo: demos[`${folder}demo.json`], imageUrl: d.card?.image ? images[folder + d.card.image] : undefined};
 });
