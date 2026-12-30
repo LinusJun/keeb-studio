@@ -1,3 +1,4 @@
+import {CLIENT_RELEASE} from '../lib/client-release';
 import {useEffect,useRef,useState} from 'react';
 import {PING,PONG,PROTOCOL,readRelayMessage,textResult} from '../../mcp/core/protocol.ts';
 import type {LisMController} from '../lib/lism-session';
@@ -35,7 +36,7 @@ export function LisMAssistant(props:Props){
  function start(){
    const w=new WebSocket('ws://127.0.0.1:47322/page');sock.current=w;set(true);note('正在连接本地中继…');
    const ok=()=>sock.current===w&&w.readyState===WebSocket.OPEN;
-   w.onopen=()=>{if(ok()){w.send(JSON.stringify({type:'hello',protocol:PROTOCOL,app:'keeb-studio',version:'R26',tools}));note('中继已连接，仅在本页保持');}};
+   w.onopen=()=>{if(ok()){w.send(JSON.stringify({type:'hello',protocol:PROTOCOL,app:'keeb-studio',version:'R'+CLIENT_RELEASE,tools}));note('中继已连接，仅在本页保持');}};
    w.onclose=()=>{if(sock.current===w){stop();note('本地中继未连接，请先在本机启动，或粘贴改键建议。');}};
    w.onmessage=async e=>{
       if(!ok()||typeof e.data!=='string'||e.data.length>12000)return;

@@ -144,7 +144,7 @@ export function LisMStatus({control,locked,transport,page,onBackup,pending,...pr
         <dt>键位布局</dt><dd>8 层 · 42 个本体位置 + 16 个模块位置</dd>
       </dl>
       {!control.demo && !locked && !error && !(state.flags&1) && state.revision===0 && <p role="alert" className="text-sm">
-        若刷新后修订号一直为 0，请用 USB 连接当前主控，双击 Reset 进入 UF2 磁盘，将对应角色的 R26 固件拷入。不要刷入清除设置的固件。
+        若刷新后修订号一直为 0，请用 USB 连接当前主控，双击 Reset 进入 UF2 磁盘，将对应角色的 R27 固件拷入。不要刷入清除设置的固件。
       </p>}
       {control.demo && <p className="text-sm text-muted">这里显示本次演示状态，不会读取或写入真机。</p>}
       {error && <p role="alert" className="text-sm">{error}</p>}

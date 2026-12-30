@@ -50,7 +50,7 @@ export class LisMController {
     if(code){
       this.current=undefined;
       const startupFailure=!(next.flags&1) && next.revision===0 && (code===-11||code===-22);
-      const message=startupFailure?'扩展配置未启动。若 R12 一直显示修订号 0，请通过 USB 手动刷入对应主控的 R26 UF2，无需清除配对。':errors[-code];
+      const message=startupFailure?'扩展配置未启动。若 R12 一直显示修订号 0，请通过 USB 手动刷入对应主控的 R27 UF2，无需清除配对。':errors[-code];
       throw Object.assign(Error(message??`LisM 操作失败（${code}）`),{code});
     }
     return out.slice(32);

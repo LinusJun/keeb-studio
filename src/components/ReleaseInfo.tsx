@@ -5,6 +5,7 @@ import {CLIENT_RELEASE} from '../lib/client-release';
 
 const en = lang === 'en';
 const sections = en ? [
+  ['R27 · Phone USB updates', 'All six signed R27 images are included. Back up first. On Android, connect Home or Work by USB, then open Device → USB firmware update. Keep the cable attached after 100% until the receiver restarts. Reconnect and verify R27.'],
   ['R26 · Host settings', 'Open Connection to set an advertised name, per-device transmit power, keyboard layout and Ctrl / Command rules. Modules now selects a scroll mode per layer. Backup includes Game holds and receiver display preferences.'],
   ['Android USB · R25.1', 'In R25.1 the app keeps the USB read open between packets and retries selected read-only requests. If samples are missing, restart Auto setup without leaving the editor.'],
   ['Android USB update', 'In Device, update the directly connected Home or Work receiver. Follow the unlock prompt, confirm its role, and leave it powered until it restarts. Reconnect to verify the device and build.'],
@@ -22,6 +23,7 @@ const sections = en ? [
   ['Compatibility', 'R8 introduced the expanded configuration. R9 adds web USB updates. R10 adds Bluetooth updates and axis swap. R11 reduces receiver RAM use without changing key mappings.'],
   ['How to update', 'Back up and save first. Select one device and check its role. R10 and later can use Bluetooth on supported targets. For first installation or recovery, use the matching USB image on a computer.'],
 ] : [
+  ['R27 · 内存优化与手机更新', '内置六份 R27 签名固件。先备份配置，再用安卓手机 USB 直连 Home 或 Work，打开「设备 → USB 固件更新」。传输到 100% 后保持接线，等接收器重启，再重连核对 R27。'],
   ['R26 · 无线与主机', '连接页可读信号、改广播名、分别设置功率以及 USB 和蓝牙槽位的 US／JIS、Ctrl／Command 规则。模块页可按层设置滚动。完整备份包含 Game 续按和接收器显示选项。升级时请保留现有配对。'],
   ['安卓 USB · R25.1', '连续接收 USB 数据，部分只读查询超时会自动重试。轨迹缺少样本时保留配置页面，点「自动设置」即可重新测量。'],
   ['安卓 USB 固件更新', '用数据线连接 Home 或 Work，打开「设备 → USB 固件更新」。按提示解锁并确认目标。进度 100% 后仍需写入，请在接收器重启并恢复状态页后重新连接核对版本。'],
@@ -45,13 +47,13 @@ export function ReleaseInfo() {
   return <>
     <button type="button" className="inline-flex shrink-0 items-center gap-2 text-sm font-medium text-text hover:underline"
       onClick={() => ref.current?.showModal()} aria-haspopup="dialog">
-      <span className="rounded-md border border-line bg-ground px-2 py-0.5 text-xs tabular-nums">R{CLIENT_RELEASE}.1</span>
+      <span className="rounded-md border border-line bg-ground px-2 py-0.5 text-xs tabular-nums">R{CLIENT_RELEASE}</span>
       {en ? 'What’s new' : '更新说明'}
     </button>
     {createPortal(<dialog ref={ref} aria-labelledby={id}
       className="m-auto max-h-[85dvh] w-[min(92vw,34rem)] overflow-auto rounded-2xl border border-line bg-panel text-text shadow-xl backdrop:bg-black/40">
       <div className="sticky top-0 flex items-center justify-between gap-4 border-b border-line bg-panel px-5 py-4">
-        <h2 id={id} className="text-lg font-bold">LisM Studio · R{CLIENT_RELEASE}.1</h2>
+        <h2 id={id} className="text-lg font-bold">LisM Studio · R{CLIENT_RELEASE}</h2>
         <button type="button" className="rounded-lg border border-line px-3 py-2 text-sm" onClick={() => ref.current?.close()}>{en ? 'Close' : '关闭'}</button>
       </div>
       <div className="space-y-4 p-5 text-sm leading-relaxed">

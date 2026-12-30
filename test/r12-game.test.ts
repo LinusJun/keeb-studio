@@ -22,7 +22,7 @@ test('R12 two independent switches and 46 timings round-trip as little-endian wo
 });
 test('R12 save is scoped to current receiver and separate from keymap save, factory restore and backup',async()=>{
   const c=await home(),d=await home(),stock=await c.export();
-  assert.deepEqual(await c.gameHold(),{windowMs:250,settings:initial,release:26});
+  assert.deepEqual(await c.gameHold(),{windowMs:250,settings:initial,release:27});
   const first={...initial,F:alt.F};
   assert.deepEqual((await c.saveGameHold(first,initial)).settings,first);
   assert.deepEqual((await c.saveGameHold(alt,first)).settings,alt);
@@ -62,7 +62,7 @@ test('R14 differentiates a revision-zero R12 startup failure from a busy key and
     return out;
   }} as any);
   assert.equal((await control.status()).role,2);
-  await assert.rejects(control.advanced(),/R26 UF2/);
+  await assert.rejects(control.advanced(),/R27 UF2/);
   await assert.rejects(control.ota(new Uint8Array(10)),/就绪/);
   assert.equal(ops.includes(16),false);
   ready=true;
