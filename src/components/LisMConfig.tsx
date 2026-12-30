@@ -144,14 +144,14 @@ export function LisMStatus({control,locked,transport,page,onBackup,pending,...pr
         <dt>键位布局</dt><dd>8 层 · 42 个本体位置 + 16 个模块位置</dd>
       </dl>
       {!control.demo && !locked && !error && !(state.flags&1) && state.revision===0 && <p role="alert" className="text-sm">
-        若刷新后修订号一直为 0，请用 USB 连接当前主控，双击 Reset 进入 UF2 磁盘，将对应角色的 R27 固件拷入。不要刷入清除设置的固件。
+        若刷新后修订号一直为 0，请用 USB 连接当前主控，双击 Reset 进入 UF2 磁盘，将对应角色的 R28 固件拷入。不要刷入清除设置的固件。
       </p>}
       {control.demo && <p className="text-sm text-muted">这里显示本次演示状态，不会读取或写入真机。</p>}
       {error && <p role="alert" className="text-sm">{error}</p>}
       <div className="flex gap-4 text-sm"><button disabled={locked} className="underline disabled:opacity-50" onClick={()=>refresh(x=>x+1)}>刷新状态</button><button className="underline" onClick={onBackup}>备份与恢复</button></div>
     </Card>
     {!control.demo && window.LisMNative && transport==='usb' &&
-      <p className="text-sm text-muted">{control.wiredConfig?'USB 配置已授权。':'USB 配置已连接。'}改键无需额外解锁，安装固件前需要实体按键确认。</p>}
+      <p className="text-sm text-muted">{control.wiredConfig?'USB 配置已授权。':'USB 配置已连接。'}只连接信任的 USB 主机。</p>}
     {!control.demo && !!(state.flags&1) && <LisMOta usb={!!window.LisMNative && transport==='usb'} key={state.boot} control={control} disabled={locked||pending||!!error||!!(state.flags&14)} onBusyChange={props.onBusyChange}/>}
     {!control.demo && !!(state.flags&1) && !window.LisMNative && <Card title="固件更新">
       <p className="text-sm text-muted">请先备份并保存配置，断开配置连接后，在首页选择「通过 USB 更新固件」。</p>

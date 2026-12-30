@@ -27,7 +27,7 @@ const pendingFor=(role:Role):Ticket|null=>{
 };
 function problem(e:unknown,usb=false){
   const c=(e as {code?:number})?.code;
-  if(usb && c===-13)return '固件更新未获授权。请在键盘上解锁并使用原签名包。';
+  if(usb && c===-13)return 'USB 更新授权或签名校验失败，请重新连接接收器并使用对应的签名包。';
   if(usb && c===-107)return 'USB 连接已断开，请重新连接直插的接收器。';
   if(c===-107)return '目标未在线。请确认设备已通过 BLE 连接，且目标也已先用 USB 安装 R10 或以上版本。';
   if(c===-22||c===-95||c===-38)return '设备暂不支持这项更新，请先用 USB 安装 R10 或以上版本。';
@@ -75,26 +75,30 @@ export function LisMOta({control,disabled,onBusyChange,usb=false}:{
       if(!valid.current || control.state.boot!==boot || control.state.role!==owner)
         throw Error('连接、配置或设备已变化，请重新检查。');
     };
-    const unlock=async()=>{
+    const checkUsb=async()=>{
       if(!usb)return;
+      // Read the connected receiver's revision, not the bundled image.
+      // Only older firmware can require a chord. Never retry a write.
+      const legacy=(await control.diagnostics()).release<28;
+      verifyLink();
       const result=await waitUsbAccess(call,role,abort.signal,()=>{
         setUnlocking(true);
-        setStatus('等待键盘解锁，最长 45 秒。解锁后会自动继续。');
-      });
-      verifyLink();setUnlocking(false);setStatus('实体解锁已确认，正在核对接收器…');
+        setStatus('旧版接收器正在等待键盘解锁，最长 45 秒。解锁后会自动继续。');
+      },legacy);
+      verifyLink();setUnlocking(false);setStatus('USB 已授权，正在核对接收器…');
       return result.id;
     };
     setStreaming(false);setUnlocking(false);
     try {
       if(check){
-        await unlock();verifyLink();
+        await checkUsb();verifyLink();
         await confirmOTA(call,check,boot);verifyLink();
         localStorage.removeItem(key(role));setStatus('已读回相同设备，当前为 R'+check.version+' · '+check.build);return;
       }
       if(file && (file.size>OTA_MAX||!file.name.toLowerCase().endsWith('.lismota')))throw Error('请选择此设备的 .lismota 文件');
       const packet=file?new Uint8Array(await file.arrayBuffer()):await bundled(role);
       abort.signal.throwIfAborted();
-      const granted=await unlock();verifyLink();
+      const granted=await checkUsb();verifyLink();
       const p=await prepareOTA(call,role,packet);
       verifyLink();
       if(usb && (granted!==p.id || !p.wired))throw Error('接收器或 USB 供电状态发生变化，已停止更新。');
@@ -184,7 +188,7 @@ export function LisMOta({control,disabled,onBusyChange,usb=false}:{
     <div className="space-y-3 text-sm leading-relaxed">
       {usb ? <div className="space-y-1">
         <p className="font-medium">{names[role]} · USB 直连</p>
-        <p className="text-muted">默认使用随附固件，只更新 USB 直连的接收器。先保存并备份配置，点「检查并更新」后按提示解锁。进度到 100% 后仍需保持供电和接线，等接收器重启后再重连核对版本。</p>
+        <p className="text-muted">只更新当前接收器。接收器已安装 R28 或更新版本时，无需按键解锁。先保存并备份配置，点「检查并更新」后在手机上确认。进度到 100% 后保持接线和供电，等接收器重启再重连核对版本。</p>
       </div> : <p className="text-muted">蓝牙更新要求当前主控和目标设备均已安装 R10 或以上版本。旧版请先用电脑通过 USB 安装随附固件。以后用已配对的手机或电脑连接并解锁 Studio，一次更新一台。请先保存并备份配置。</p>}
       <p className="break-all rounded-lg bg-ground p-3 text-sm tabular-nums">{catalog}</p>
       {!usb && <label className="flex flex-wrap items-center gap-3">更新目标
@@ -203,15 +207,15 @@ export function LisMOta({control,disabled,onBusyChange,usb=false}:{
         <button className={button} disabled={disabled||busy} onClick={()=>void run(waiting)}>核对重启后的版本</button>
       </div>}
       {unlocking && <div role="status" className="space-y-1 rounded-lg border border-line bg-ground p-3">
-        <p className="font-semibold">请在键盘上解锁固件更新</p>
-        <p>在 Base 层按住左手底排最左边的 Delete，轻点右手底排最左边的退格键，然后松开两键。改过键位请用自己的 Studio 解锁键。</p>
+        <p className="font-semibold">旧版接收器需要按键解锁</p>
+        <p>在 Base 层按住左手底排最左边的 Delete，轻点右手底排最左边的退格键，然后松开两键。改过键位请用自己的 Studio 解锁键。升级到 R28 后，手机 USB 更新无需再按键。</p>
       </div>}
       {busy?<div className="space-y-2">
           {streaming && <><progress aria-label="传输进度" className="h-2 w-full overflow-hidden rounded-full accent-emerald-500" value={percent} max={100}/>
           <span>已传输 {percent}%</span></>} {!writing&&<button className={button} onClick={()=>operation.current?.abort()}>{streaming?'取消传输':'取消'}</button>}
         </div>:!installSent&&<button disabled={disabled} className={button+' border-text bg-text font-medium text-ground'} onClick={()=>void run()}>检查并更新</button>}
       {!busy&&!usb&&!file&&control.state.role!==3&&<button disabled={disabled} type="button" className={button+' ml-2'} onClick={()=>void both()}>依次更新左右手</button>}
-      {disabled&&!busy&&<p>请解锁 Studio 并处理待保存的更改。</p>}
+      {disabled&&!busy&&<p>{usb?'请确认 USB 连接正常，并保存或放弃未提交的更改。':'请解锁 Studio 并处理待保存的更改。'}</p>}
       {status&&<p role="status" className="break-words">{status}</p>}
     </div>
   </Card>;

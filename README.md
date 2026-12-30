@@ -1,18 +1,22 @@
-# LisM Studio R27 · 2026-12-30
+# LisM Studio R28 · 2026-12-30
 
-本分支以 BLE 版 R26 为基础，配套固件标识为 `17993a66bf95ef5b`。普通 LisM 两半可以随同一套键盘在两只 1.69 英寸 Prospector 间切换，保持独立右手模式。Home 另有 JP19 与 CirclePad 开机 15 秒搜索，Work 不连接外置摇杆。不要混刷角色。
+本分支以 BLE 版 R27 为基础，配套固件标识为 `42707b29a49e078b`。普通 LisM 两半可以随同一套键盘在两只 1.69 英寸 Prospector 间切换，保持独立右手模式。Home 另有 JP19 与 CirclePad 开机 15 秒搜索，Work 不连接外置摇杆。不要混刷角色。
 
-[47 项上游对照及限制](UPSTREAM.md) · [固件源码](https://github.com/LinusJun/zmk-config-LisM/tree/codex/lism-studio-r27-ram) · [网页与安卓源码](https://github.com/LinusJun/keeb-studio/tree/codex/lism-studio-r27-ram)
+[47 项上游对照及限制](UPSTREAM.md) · [固件源码](https://github.com/LinusJun/zmk-config-LisM/tree/codex/lism-studio-r28-usb) · [网页与安卓源码](https://github.com/LinusJun/keeb-studio/tree/codex/lism-studio-r28-usb)
 
-## R27 手机 USB 更新
+## R28 手机 USB 更新
 
-R27 固件减少常驻内存占用，保留 USB 队列容量、按键、轨迹球及屏幕刷新策略。网页和安卓内置相同的六角色签名包。安卓应用包名仍为 com.linus.lismstudio，versionCode 为 28。
+在 Home、Work 已经运行 R28 后，用安卓 R28 App 在手机上确认安装，更新和重启后的版本核验都不需要键盘。应用包名沿用 com.linus.lismstudio，versionCode 为 29。
 
-用数据线直连一只已运行兼容更新服务的接收器，允许 USB 访问。进入「设备 → USB 固件更新」，确认随附 R27 和 Home 或 Work 对应，点「检查并更新」。按提示在键盘上解锁，确认更新。传输至 100% 后仍需保持供电，等接收器重启，重新连接并点「核对重启后的版本」。若回执丢失，先核对，不重复发起安装。两半与摇杆请使用对应的 BLE 转发或 UF2。
+1. 先保存并备份配置。用数据线直连一只接收器，允许 USB 访问，进入「设备 → USB 固件更新」。
+2. 核对角色及随附签名版本，点「检查并更新」和「确认更新此设备」。旧固件 R27 及更早版本首次更新时仍按提示解锁一次。若要完全不使用键盘，可以在电脑上双击接收器 Reset，进入启动盘，复制对应角色的 R28 UF2。
+3. 进度到 100% 后保持手机供电和接线，等接收器自动重启。重新连接原接收器，点「核对重启后的版本」。如果回执丢失，先核对，避免重复安装。
+
+只连接可信 USB 主机。固件根据有效 USB Studio 会话和接收器自身角色授权，不能识别手机应用的签名。BLE 和独立网页刷写通道继续执行原有授权。无需更新左右手及摇杆。
 
 ## 更新前
 
-请分别备份 Home、Work 及独立右手。配对仍在原设备的 NVS，备份不含密钥。六份常规应用保留设置区和蓝牙身份。不要刷 settings_reset。R27 保留 R26 的配置格式，兼容旧配置读取，保存新版快照后旧固件无法完整读取新格式，请留好升级前的备份。更新时保持供电，看到重启并核对版本后再拔线。没有双应用自动回滚。
+请分别备份 Home、Work 及独立右手。配对仍在原设备的 NVS，备份不含密钥。六份常规应用保留设置区和蓝牙身份。不要刷 settings_reset。R28 保留 R26 的配置格式，兼容旧配置读取，保存新版快照后旧固件无法完整读取新格式，请留好升级前的备份。更新时保持供电，看到重启并核对版本后再拔线。没有双应用自动回滚。
 
 保留八层、42 个本体位置、16 个模块位置、23 组默认组合键、Game 的 F/Z 续按、Device Snap、独立 X/Y 补偿和接收器屏幕样式。R26 增加连接诊断、每主机布局、自动选层、分层滚轮、64 步宏等，修复清空动作后的旧引用和加载、保存、断线恢复问题。新映射与输入流不会在更新时自动开启。
 
@@ -27,26 +31,27 @@ npm ci
 npm test
 npm run build
 node --test tests-dfu/*.test.ts
-node scripts/bundle-r27.mjs ../signed-update
+node scripts/bundle-r28.mjs ../signed-update
 python3 scripts/serve_studio.py
 ```
 
-`signed-update` 来自本次发行包，包含 `firmware/firmware.json`、六个 UF2 和 `ota/` 下对应的签名包。仅开发配置界面时可跳过 `bundle-r27.mjs`，此时没有随附更新包。打开服务输出的本机地址，用桌面 Chrome 或 Edge 访问。`--update` 进入配套 USB 更新页。局域网明文站点无法代替浏览器要求的本机或安全环境。
+`signed-update` 来自本次发行包，包含 `firmware/firmware.json`、六个 UF2 和 `ota/` 下对应的签名包。仅开发配置界面时可跳过 `bundle-r28.mjs`，此时没有随附更新包。打开服务输出的本机地址，用桌面 Chrome 或 Edge 访问。`--update` 进入配套 USB 更新页。局域网明文站点无法代替浏览器要求的本机或安全环境。
 
 ### 手机端传输模拟
 
-使用单独的本机 Chrome 测试配置文件，只在回环地址打开调试端口 9326，保留空白页。另开终端运行 `python3 scripts/serve_studio.py --no-open --port 4176`。以下脚本在项目根目录用 Node 24 运行。请把 LISM_AUDIT 指向临时目录，以便保存测试截图。旧目录 `test/fixtures/r26` 里的三份配置与 R27 ELF 执行初始化及导出后的结果逐字节相同。
+使用单独的本机 Chrome 测试配置文件，只在回环地址打开调试端口 9326，保留空白页。另开终端运行 `python3 scripts/serve_studio.py --no-open --port 4176`。以下脚本在项目根目录用 Node 24 运行。请把 LISM_AUDIT 指向临时目录，以便保存测试截图。旧目录 `test/fixtures/r26` 里的三份配置与 R28 ELF 执行初始化及导出后的结果逐字节相同。
 
 ```sh
 export LISM_AUDIT="$(mktemp -d)"
 cp test/fixtures/r26/*.bin "$LISM_AUDIT/"
 for owner in work home; do
   for drop in 0 1; do
-    LISM_OWNER="$owner" LISM_USB_UPDATE=1 LISM_USB_DROP_APPLY="$drop" node scripts/check-r27-usb.mjs
+    LISM_OWNER="$owner" LISM_USB_UPDATE=1 LISM_USB_DROP_APPLY="$drop" node scripts/check-r28-usb.mjs
   done
+  LISM_OWNER="$owner" LISM_USB_UPDATE=1 LISM_LEGACY_USB=1 node scripts/check-r28-usb.mjs
 done
-LISM_OWNER=work LISM_USB_GLITCH=roll node scripts/check-r27-usb.mjs
-LISM_OWNER=work node scripts/check-r27-ble.mjs
+LISM_OWNER=work LISM_USB_GLITCH=roll node scripts/check-r28-usb.mjs
+LISM_OWNER=work node scripts/check-r28-ble.mjs
 ```
 
 模拟使用真实签名包和通信编解码器，外设回复由脚本提供。还需在手机和接收器上验证供电、升级和重连。

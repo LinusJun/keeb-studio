@@ -63,7 +63,7 @@ export function ProspectorView({release,flags,details,demo,info,error,change,ret
        paletteError ? <p role="alert" className="text-red-500">{paletteError} <button className="underline" type="button" onClick={retryPalette}>{en?'Read again':'重新读取'}</button></p> :
        <p role="status" className="text-sm text-muted">{en?'Reading colors…':'正在读取配色…'}</p>}
     </div>}
-    {release!==undefined && release<15 ? <p className="text-muted">{en?'Update this receiver to R27 to use the live layout by default.':'更新到 R27 后，接收器默认显示实时键盘布局。'}</p>:
+    {release!==undefined && release<15 ? <p className="text-muted">{en?'Update this receiver to R28 to use the live layout by default.':'更新到 R28 后，接收器默认显示实时键盘布局。'}</p>:
     flags===undefined ? (!error&&<p role="status">{en?'Reading display settings…':'正在读取屏幕设置…'}</p>) : <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">

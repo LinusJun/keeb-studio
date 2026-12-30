@@ -52,7 +52,7 @@ test('pairing actions are separate from save and require a fresh slot confirmati
 
 test('R8 per-slot layer choices and battery readings remain bounded',async()=>{
   const c=await home(),d=await c.diagnostics();
-  assert.equal(d.release,27);assert.equal(d.history[0].samples.length,4);assert.equal(d.history[1].samples[0].pct,69);
+  assert.equal(d.release,28);assert.equal(d.history[0].samples.length,4);assert.equal(d.history[1].samples[0].pct,69);
   assert.equal((await c.layerNames()).length,8);
   await c.updateAdvanced({profileLayers:[0,1,2,3,8]});
   await assert.rejects(c.updateAdvanced({profileLayers:[0,1,2,3,9]}));

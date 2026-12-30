@@ -7,9 +7,9 @@ import {openLisMDemo} from '../src/lib/mock-lism.ts';
 import {lismController,LisMController} from '../src/lib/lism-session.ts';
 
 const home=async()=>lismController(await openLisMDemo({...keyboard,demo} as KeyboardDefinition))!;
-test('R27 starts live and display choices are per receiver, independent of layer edits and Studio save',async()=>{
+test('R28 starts live and display choices are per receiver, independent of layer edits and Studio save',async()=>{
   const x=await home(),y=await home();
-  assert.equal((await x.diagnostics()).release,27);
+  assert.equal((await x.diagnostics()).release,28);
   assert.equal(await x.readDisplay(),1);
   const snapshot=await x.export();
   for(const [next,expected] of [[0,1],[1,0],[3,1],[2,3],[3,2],[0,3],[1,0]]){
@@ -50,7 +50,7 @@ test('R15 Work validates readback version, content and confirmation',async()=>{
     await assert.rejects(fake(2,[bad]).c.readDisplay(),/无效/);
 });
 
-test('R27 palette round trip is separate from saved layout, 19 mm option and keymap',async()=>{
+test('R28 palette round trip is separate from saved layout, 19 mm option and keymap',async()=>{
   const x=await home(),y=await home();
   const before=await x.export();
   assert.equal(await x.readPalette(),1);
@@ -65,7 +65,7 @@ test('R27 palette round trip is separate from saved layout, 19 mm option and key
   }
   assert.deepEqual(await x.export(),before);
 });
-test('R27 rejects stale, cancelled and unsupported palette settings',async()=>{
+test('R28 rejects stale, cancelled and unsupported palette settings',async()=>{
   const x=await home();
   await assert.rejects(x.savePalette(0,0),/变化/);
   await assert.rejects(x.savePalette(0,1,()=>false));
@@ -75,7 +75,7 @@ test('R27 rejects stale, cancelled and unsupported palette settings',async()=>{
   await assert.rejects(c.readPalette());await assert.rejects(c.savePalette(1,0));
   assert.deepEqual(ops,[]);
 });
-test('R27 checks returned palette and verifies saved state independently',async()=>{
+test('R28 checks returned palette and verifies saved state independently',async()=>{
   for (const bad of [[],[1,3,1,0],[1,1,2,0],[2,1,0,0],[1,1,0,1],[1,1,0,0,0]])
     await assert.rejects(fake(1,[bad]).c.readPalette(),/无效/);
   const {c,ops}=fake(2,[[1,1,0,0],[1,1,1,0]]);

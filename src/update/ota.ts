@@ -66,9 +66,9 @@ export async function identity(call:OtaCall,role:Role){
   return {id:string(id.subarray(8)),build:string(id.subarray(0,8))};
 }
 // On a USB1 configuration grant, core.getLockState is deliberately
-// virtualized. Only the update operation itself enforces the physical lock.
+// virtualized. R28+ grants wired self-update. Older firmware may request a key chord.
 // Wait on the read-only identity operation, never on PROBE/BEGIN or APPLY.
-export async function waitUsbAccess(call:OtaCall,role:Role,signal:AbortSignal,onLocked:()=>void){
+export async function waitUsbAccess(call:OtaCall,role:Role,signal:AbortSignal,onLocked:()=>void,legacy=true){
   if(role!=='home'&&role!=='work')throw Error('USB 更新仅支持直连接收器');
   const end=Date.now()+45000;
   for(;;){
@@ -77,7 +77,8 @@ export async function waitUsbAccess(call:OtaCall,role:Role,signal:AbortSignal,on
     catch(e){
       if((e as {code?:number}).code!==-13)throw e;
       signal.throwIfAborted();
-      if(Date.now()>=end)throw Error('等待实体解锁超时，尚未开始更新。请重新点击后按组合键。');
+      if(!legacy)throw Error('USB 更新授权已失效，请重新连接接收器。');
+      if(Date.now()>=end)throw Error('旧版接收器等待解锁超时，请再试一次，或通过电脑安装对应的 UF2。');
       onLocked();
       await new Promise<void>(resolve=>{
         const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};

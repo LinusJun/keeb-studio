@@ -93,3 +93,20 @@ test('a USB update must be verified on a new boot even when reinstalling',async(
   await confirmOTA(call,t,917);assert.equal(n,1);
   await assert.rejects(confirmOTA(async()=>new Uint8Array(16).fill(4),t,918),/匹配/);
 });
+
+test('R28 wired receiver identity needs no keyboard and never retries a stale grant',async()=>{
+  const {waitUsbAccess}=await import('../src/update/ota.ts');
+  for(const role of ['home','work'] as const){
+    let calls=0;
+    const ac=new AbortController();
+    const id=await waitUsbAccess(async packet=>{
+      calls++;assert.equal(packet[0],role==='home'?1:2);assert.equal(packet[1],6);
+      return new Uint8Array(16).fill(5);
+    },role,ac.signal,()=>assert.fail('unexpected physical unlock'),false);
+    assert.equal(id.id,'0505050505050505');assert.equal(calls,1);
+    await assert.rejects(waitUsbAccess(async packet=>{
+      calls++;assert.equal(packet[1],6);throw Object.assign(Error('no session'),{code:-13});
+    },role,ac.signal,()=>assert.fail('R28 must not prompt for keys'),false),/授权已失效/);
+    assert.equal(calls,2);
+  }
+});

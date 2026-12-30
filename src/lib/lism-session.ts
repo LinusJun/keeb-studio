@@ -6,6 +6,9 @@ import {validateLisMPointer, type LisMPointerOptions} from './lism-pointer.ts';
 import type {StudioSession} from '@4mplelab/keebline-zmk';
 import {R26_BYTES,LisMModel, MODEL_BYTES, offsets as O, changedChunks, utf8} from './lism-model.ts';
 
+// USB1 opts into the receiver's live, session-scoped USB path. It is
+// not a credential. Pre-R28 receivers still enforce their original gate.
+const USB_CONFIG_V1=0x31425355;
 const ID='linus__lism_v1', COMBO='cormoran__runtime_combo', HT='keeb__hold_tap', ZS='zeroshift__v1';
 const raw={encode:(b:Uint8Array)=>b,decode:(b:Uint8Array)=>new Uint8Array(b)};
 type State={boot:number;revision:number;persisted:number;generation:number;flags:number;role:number;size:number};
@@ -50,7 +53,7 @@ export class LisMController {
     if(code){
       this.current=undefined;
       const startupFailure=!(next.flags&1) && next.revision===0 && (code===-11||code===-22);
-      const message=startupFailure?'扩展配置未启动。若 R12 一直显示修订号 0，请通过 USB 手动刷入对应主控的 R27 UF2，无需清除配对。':errors[-code];
+      const message=startupFailure?'扩展配置未启动。若 R12 一直显示修订号 0，请通过 USB 手动刷入对应主控的 R28 UF2，无需清除配对。':errors[-code];
       throw Object.assign(Error(message??`LisM 操作失败（${code}）`),{code});
     }
     return out.slice(32);
@@ -98,9 +101,9 @@ export class LisMController {
   async beginSession(androidUsb=false){
     this.wired=false;
     if(androidUsb && this.state.role===3)throw Error('USB 直连仅支持 Home 和 Work 接收器');
-    const ack=await this.command(10,androidUsb?0x31425355:0);
+    const ack=await this.command(10,androidUsb?USB_CONFIG_V1:0);
     if(!ack.length)return;
-    if(!androidUsb||ack.length!==4||new DataView(ack.buffer,ack.byteOffset,4).getUint32(0,true)!==0x31425355)
+    if(!androidUsb||ack.length!==4||new DataView(ack.buffer,ack.byteOffset,4).getUint32(0,true)!==USB_CONFIG_V1)
       throw Error('USB 配置握手无效，请重新连接');
     this.wired=true;
   }
@@ -161,7 +164,7 @@ export class LisMController {
     if(this.demo || this.batch || !(this.state.flags&1) || (this.state.flags&14))throw Error('请连接已就绪的真机，保存或放弃更改后再升级');
     if(data.length<10 || data.length>266)throw Error('升级请求长度错误');
     if(this.wired && data[0]!==this.state.role)throw Error('USB 更新只允许当前直连的接收器');
-    const answer=await this.command(16,0,data);
+    const answer=await this.command(16,this.wired?USB_CONFIG_V1:0,data);
     if(answer.length!==16)throw Error('未收到固件升级响应，请核对两端是否已安装 R10 或以上固件');
     return answer;
   });}
